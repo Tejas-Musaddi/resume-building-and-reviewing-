@@ -1,0 +1,7 @@
+Aarav Mehta | Senior Data Scientist | 6 years experience
+Education: M.S. in Data Science, IIT Madras
+Summary: Senior Data Scientist with 6 years of experience building churn prediction, dynamic pricing, and experimentation platforms.
+Experience:
+- Lead Data Scientist at FinPulse (2023-2026): Designed gradient boosted trees (XGBoost, Scikit-Learn) and feature engineering pipelines on PySpark; ran 40+ randomized A/B testing experiments using Bayesian and frequentist statistics; tracked models with MLflow and Docker.
+- Data Scientist at ShopGrid (2020-2023): Built customer propensity models using Python, Pandas, SQL, and Deep Learning baselines.
+Skills: Python, SQL, Machine Learning, Scikit-Learn, XGBoost, Pandas, Statistics, A/B Testing, Feature Engineering, PySpark, MLflow, Docker.

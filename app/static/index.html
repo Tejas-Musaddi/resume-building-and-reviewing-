@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intelligent Job Matching &amp; Resume Ranking System</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">DS</div>
+        <div>
+          <h1>Intelligent Job Matching &amp; Resume Ranking System</h1>
+          <p class="subtitle">Hybrid NLP (TF-IDF + LSA + BM25) &middot; Skill Ontology &middot; Learning-to-Rank &amp; IR Evaluation</p>
+        </div>
+      </div>
+      <div class="header-stats" id="headerStats">
+        <span class="pill">Loading corpus...</span>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="studio">Rank &amp; Match Studio</button>
+      <button class="tab" data-tab="evaluation">IR Evaluation &amp; Ablation Lab</button>
+      <button class="tab" data-tab="corpus">Candidate Pool &amp; Upload</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: RANK & MATCH STUDIO -->
+    <section id="tab-studio" class="tab-panel active">
+      <div class="studio-grid">
+        <!-- Left control panel -->
+        <aside class="card controls-panel">
+          <h2>1. Target Job Description</h2>
+          <div class="field">
+            <label for="jobSelect">Select Benchmark Role</label>
+            <select id="jobSelect"></select>
+          </div>
+          <div class="divider"><span>or test custom JD</span></div>
+          <div class="field">
+            <label for="customTitle">Custom Role Title</label>
+            <input id="customTitle" type="text" placeholder="e.g. Applied AI Scientist" />
+          </div>
+          <div class="field">
+            <label for="customDesc">Job Description Text</label>
+            <textarea id="customDesc" rows="5" placeholder="Paste a custom job description here to override the dropdown..."></textarea>
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label for="customMinExp">Min Years Exp</label>
+              <input id="customMinExp" type="number" min="0" max="20" step="0.5" placeholder="Auto" />
+            </div>
+            <div class="field">
+              <label for="customSkills">Required Skills (comma)</label>
+              <input id="customSkills" type="text" placeholder="Auto-extracted" />
+            </div>
+          </div>
+
+          <h2>2. Ranking Strategy &amp; Weights</h2>
+          <div class="field">
+            <label for="modeSelect">Scoring Model</label>
+            <select id="modeSelect">
+              <option value="hybrid">Hybrid Multi-Signal (Custom/Default)</option>
+              <option value="learned">Learned LTR (Optimized Weights)</option>
+              <option value="skill">Skill Ontology Only</option>
+              <option value="lsa">LSA Semantic SVD Only</option>
+              <option value="bm25">Okapi BM25 Lexical Only</option>
+              <option value="tfidf">TF-IDF Cosine Baseline</option>
+            </select>
+          </div>
+
+          <div id="weightControls" class="weights-box">
+            <div class="slider-row">
+              <span>Skill Ontology <strong id="wSkillVal">0.42</strong></span>
+              <input id="wSkill" type="range" min="0" max="1" step="0.02" value="0.42" />
+            </div>
+            <div class="slider-row">
+              <span>LSA Semantic <strong id="wLsaVal">0.22</strong></span>
+              <input id="wLsa" type="range" min="0" max="1" step="0.02" value="0.22" />
+            </div>
+            <div class="slider-row">
+              <span>BM25 Lexical <strong id="wBm25Val">0.16</strong></span>
+              <input id="wBm25" type="range" min="0" max="1" step="0.02" value="0.16" />
+            </div>
+            <div class="slider-row">
+              <span>Experience Fit <strong id="wExpVal">0.12</strong></span>
+              <input id="wExp" type="range" min="0" max="1" step="0.02" value="0.12" />
+            </div>
+            <div class="slider-row">
+              <span>Education Fit <strong id="wEduVal">0.08</strong></span>
+              <input id="wEdu" type="range" min="0" max="1" step="0.02" value="0.08" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="topKInput">Top K Candidates</label>
+            <input id="topKInput" type="number" min="3" max="50" value="10" />
+          </div>
+
+          <button id="runRankBtn" class="btn-primary">Rank Candidates</button>
+        </aside>
+
+        <!-- Right results panel -->
+        <div class="results-column">
+          <div class="card job-summary-card" id="jobSummaryCard">
+            <div class="empty-state">Select a job or paste a custom description to inspect requirements.</div>
+          </div>
+
+          <div id="rankedList" class="ranked-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: IR EVALUATION LAB -->
+    <section id="tab-evaluation" class="tab-panel">
+      <div class="eval-grid">
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <h2>Information Retrieval Benchmark &amp; Ablation Study</h2>
+              <p class="muted">Evaluated across all benchmark jobs using graded ground-truth relevance (0&ndash;3) and Leave-One-Job-Out Cross-Validation for Learned LTR.</p>
+            </div>
+            <button id="refreshEvalBtn" class="btn-secondary">Re-run Benchmark</button>
+          </div>
+          <div id="evalTableWrap" class="table-wrap"></div>
+        </div>
+
+        <div class="eval-charts-row">
+          <div class="card">
+            <h3>NDCG@5 &amp; MAP Comparison</h3>
+            <div id="evalChartSvg" class="svg-chart-box"></div>
+          </div>
+          <div class="card">
+            <h3>Learned LTR Signal Weights</h3>
+            <p class="muted">Constrained non-negative weights learned via SLSQP optimization.</p>
+            <div id="learnedWeightsChart" class="svg-chart-box"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CANDIDATE POOL & UPLOAD -->
+    <section id="tab-corpus" class="tab-panel">
+      <div class="corpus-grid">
+        <div class="card">
+          <h2>Add Resume to Candidate Pool</h2>
+          <p class="muted">Upload a <code>.txt</code>, <code>.md</code>, <code>.docx</code>, or <code>.pdf</code> resume (or paste text). The NLP pipeline extracts skills, experience, and education and immediately re-indexes the corpus.</p>
+
+          <form id="uploadForm" class="stack-form">
+            <div class="field">
+              <label for="uploadName">Candidate Name (optional)</label>
+              <input id="uploadName" type="text" placeholder="Auto-detected from filename if blank" />
+            </div>
+            <div class="field">
+              <label for="uploadRole">Current Role</label>
+              <input id="uploadRole" type="text" value="Candidate" />
+            </div>
+            <div class="field">
+              <label for="uploadFile">Resume File (.pdf, .docx, .txt, .md)</label>
+              <input id="uploadFile" type="file" accept=".pdf,.docx,.txt,.md" required />
+            </div>
+            <button type="submit" class="btn-primary">Upload &amp; Re-Index</button>
+          </form>
+
+          <div class="divider"><span>or paste resume text</span></div>
+
+          <form id="pasteForm" class="stack-form">
+            <div class="row-2">
+              <div class="field">
+                <label for="pasteName">Candidate Name</label>
+                <input id="pasteName" type="text" placeholder="e.g. Elena Rostova" required />
+              </div>
+              <div class="field">
+                <label for="pasteRole">Current Role</label>
+                <input id="pasteRole" type="text" placeholder="e.g. ML Engineer" required />
+              </div>
+            </div>
+            <div class="field">
+              <label for="pasteText">Resume Content</label>
+              <textarea id="pasteText" rows="6" placeholder="Paste full resume text..." required></textarea>
+            </div>
+            <button type="submit" class="btn-secondary">Add Text Resume</button>
+          </form>
+          <div id="uploadStatus" class="status-msg"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <h2>Indexed Candidate Pool (<span id="poolCount">0</span>)</h2>
+            <input id="poolSearch" type="search" class="search-input" placeholder="Filter by name, role, or skill..." />
+          </div>
+          <div id="candidatePoolList" class="pool-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

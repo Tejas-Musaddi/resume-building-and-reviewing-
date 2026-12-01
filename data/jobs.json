@@ -1,0 +1,206 @@
+[
+  {
+    "id": "JOB-001",
+    "title": "Senior Data Scientist",
+    "department": "Applied AI & Analytics",
+    "location": "Bengaluru / Hybrid",
+    "min_experience": 4,
+    "education_required": "bachelors",
+    "required_skills": [
+      "python",
+      "sql",
+      "machine learning",
+      "scikit-learn",
+      "statistics",
+      "a/b testing",
+      "pandas",
+      "feature engineering"
+    ],
+    "preferred_skills": [
+      "xgboost",
+      "pyspark",
+      "docker",
+      "mlflow",
+      "deep learning"
+    ],
+    "description": "We are hiring a Senior Data Scientist with 4+ years of industry experience to design predictive models, experimentation frameworks, and causal inference pipelines. You will build end-to-end supervised and unsupervised machine learning solutions using Python, Pandas, Scikit-Learn, and XGBoost, run rigorous A/B tests with statistical hypothesis testing, query large analytical warehouses with SQL and PySpark, and track experiments using MLflow and Docker. Bachelor's or Master's in Computer Science, Statistics, or a quantitative field required."
+  },
+  {
+    "id": "JOB-002",
+    "title": "Machine Learning Engineer (NLP & Search)",
+    "department": "Search & Recommendations",
+    "location": "Remote",
+    "min_experience": 3,
+    "education_required": "bachelors",
+    "required_skills": [
+      "python",
+      "nlp",
+      "pytorch",
+      "transformers",
+      "information retrieval",
+      "docker",
+      "fastapi",
+      "deep learning"
+    ],
+    "preferred_skills": [
+      "huggingface",
+      "vector databases",
+      "kubernetes",
+      "aws",
+      "mlops"
+    ],
+    "description": "Join our Search & Ranking team as a Machine Learning Engineer (3+ years experience). You will architect semantic search, ranking, and Natural Language Processing (NLP) models using PyTorch, Transformers, and HuggingFace, build vector retrieval pipelines for information retrieval, and deploy low-latency inference microservices using FastAPI, Docker, and Kubernetes on AWS. Strong software engineering and MLOps fundamentals expected."
+  },
+  {
+    "id": "JOB-003",
+    "title": "Data Analyst - Product & Growth",
+    "department": "Business Intelligence",
+    "location": "Mumbai / Hybrid",
+    "min_experience": 2,
+    "education_required": "bachelors",
+    "required_skills": [
+      "sql",
+      "python",
+      "tableau",
+      "power bi",
+      "excel",
+      "statistics",
+      "data visualization",
+      "a/b testing"
+    ],
+    "preferred_skills": [
+      "pandas",
+      "bigquery",
+      "dbt",
+      "product analytics"
+    ],
+    "description": "Looking for a Data Analyst with 2+ years of experience to partner with Product and Growth teams. Responsibilities include writing complex SQL queries in BigQuery, building executive dashboards in Tableau and Power BI, analyzing funnel metrics and A/B testing results using Excel and Python Pandas, and transforming analytical models with dbt. Strong communication and data storytelling skills required."
+  },
+  {
+    "id": "JOB-004",
+    "title": "Backend Software Engineer (Python)",
+    "department": "Core Platform",
+    "location": "Hyderabad / Hybrid",
+    "min_experience": 3,
+    "education_required": "bachelors",
+    "required_skills": [
+      "python",
+      "fastapi",
+      "postgresql",
+      "rest api",
+      "docker",
+      "redis",
+      "git",
+      "unit testing"
+    ],
+    "preferred_skills": [
+      "kubernetes",
+      "aws",
+      "ci/cd",
+      "celery",
+      "microservices"
+    ],
+    "description": "We need a Backend Software Engineer with 3+ years of experience building scalable REST APIs and distributed microservices in Python and FastAPI. You will design relational schemas in PostgreSQL, implement caching with Redis and async task queues with Celery, maintain high unit testing coverage, and ship containerized services via Docker, Kubernetes, and CI/CD pipelines on AWS."
+  },
+  {
+    "id": "JOB-005",
+    "title": "Data Engineer (Cloud & Streaming)",
+    "department": "Data Platform",
+    "location": "Pune / Hybrid",
+    "min_experience": 3,
+    "education_required": "bachelors",
+    "required_skills": [
+      "python",
+      "sql",
+      "apache spark",
+      "airflow",
+      "etl",
+      "aws",
+      "kafka",
+      "data warehousing"
+    ],
+    "preferred_skills": [
+      "snowflake",
+      "dbt",
+      "terraform",
+      "docker",
+      "postgresql"
+    ],
+    "description": "Seeking a Data Engineer with 3+ years of hands-on experience building reliable batch and streaming ETL pipelines. Core stack includes Python, SQL, Apache Spark (PySpark), Apache Kafka, and Apache Airflow orchestrated on AWS and Snowflake. Experience with dbt, Terraform infrastructure-as-code, Docker, and cloud data warehousing is a strong plus."
+  },
+  {
+    "id": "JOB-006",
+    "title": "Frontend React Developer",
+    "department": "Web Experience",
+    "location": "Remote",
+    "min_experience": 2,
+    "education_required": "bachelors",
+    "required_skills": [
+      "javascript",
+      "typescript",
+      "react",
+      "html",
+      "css",
+      "rest api",
+      "git",
+      "unit testing"
+    ],
+    "preferred_skills": [
+      "next.js",
+      "tailwind css",
+      "graphql",
+      "ci/cd"
+    ],
+    "description": "We are looking for a Frontend Developer with 2+ years of experience crafting accessible, responsive web applications using React, TypeScript, JavaScript, HTML, and CSS (Tailwind CSS). You will integrate REST API and GraphQL backends, optimize Next.js rendering performance, and write automated unit testing suites."
+  },
+  {
+    "id": "JOB-007",
+    "title": "Computer Vision Research Scientist",
+    "department": "Perception AI",
+    "location": "Bengaluru",
+    "min_experience": 3,
+    "education_required": "masters",
+    "required_skills": [
+      "python",
+      "pytorch",
+      "computer vision",
+      "opencv",
+      "deep learning",
+      "tensorflow",
+      "machine learning"
+    ],
+    "preferred_skills": [
+      "docker",
+      "cuda",
+      "onnx",
+      "mlops",
+      "statistics"
+    ],
+    "description": "Master's or PhD required with 3+ years of research and applied experience in Computer Vision and Deep Learning. You will train object detection, segmentation, and multimodal models using PyTorch, TensorFlow, OpenCV, and CUDA optimization, exporting models via ONNX inside reproducible Docker containers."
+  },
+  {
+    "id": "JOB-008",
+    "title": "MLOps & Cloud Platform Engineer",
+    "department": "AI Infrastructure",
+    "location": "Remote",
+    "min_experience": 4,
+    "education_required": "bachelors",
+    "required_skills": [
+      "kubernetes",
+      "docker",
+      "aws",
+      "terraform",
+      "ci/cd",
+      "mlops",
+      "python",
+      "linux"
+    ],
+    "preferred_skills": [
+      "mlflow",
+      "prometheus",
+      "fastapi",
+      "apache airflow"
+    ],
+    "description": "Seeking a Senior MLOps & Cloud Platform Engineer (4+ years experience) to manage GPU training clusters and model serving infrastructure. Must have deep expertise in Kubernetes, Docker, AWS, Terraform, Linux, CI/CD automation, Python scripting, MLflow registries, and Prometheus observability."
+  }
+]
