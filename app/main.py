@@ -106,6 +106,26 @@ def serve_dashboard() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/styles.css")
+def serve_styles() -> FileResponse:
+    return FileResponse(STATIC_DIR / "styles.css")
+
+
+@app.get("/app.js")
+def serve_app_js() -> FileResponse:
+    return FileResponse(STATIC_DIR / "app.js")
+
+
+@app.get("/engine.js")
+def serve_engine_js() -> FileResponse:
+    return FileResponse(STATIC_DIR / "engine.js")
+
+
+@app.get("/data/static_bundle.json")
+def serve_static_bundle() -> FileResponse:
+    return FileResponse(DATA_DIR / "static_bundle.json")
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {

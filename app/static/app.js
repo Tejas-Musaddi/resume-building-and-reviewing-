@@ -1,7 +1,11 @@
+import { ClientRankingEngine } from "./engine.js";
+
 const state = {
   jobs: [],
   resumes: [],
   learnedWeights: null,
+  backendOnline: false,
+  clientEngine: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -40,27 +44,63 @@ function bindWeightSliders() {
   });
 }
 
-async function loadInitialData() {
-  const [healthRes, jobsRes, resumesRes] = await Promise.all([
-    fetch("/api/health").then((r) => r.json()),
-    fetch("/api/jobs").then((r) => r.json()),
-    fetch("/api/resumes").then((r) => r.json()),
-  ]);
+async function detectBackendOrInitStatic() {
+  try {
+    const res = await fetch("/api/health", { cache: "no-store" });
+    if (res.ok && res.headers.get("content-type")?.includes("application/json")) {
+      const healthRes = await res.json();
+      state.backendOnline = true;
+      return healthRes;
+    }
+  } catch {
+    // Fallback to static browser engine (GitHub Pages mode)
+  }
 
-  state.jobs = jobsRes.jobs || [];
-  state.resumes = resumesRes.resumes || [];
+  state.backendOnline = false;
+  if (!state.clientEngine) {
+    const bundle = await fetch("./data/static_bundle.json").then((r) => r.json());
+    state.clientEngine = new ClientRankingEngine(bundle);
+  }
+  return {
+    status: "ok",
+    jobs_count: state.clientEngine.jobs.length,
+    resumes_count: state.clientEngine.resumes.length,
+    learned_weights: state.clientEngine.learnedWeights,
+  };
+}
+
+async function loadInitialData() {
+  const healthRes = await detectBackendOrInitStatic();
+
+  if (state.backendOnline) {
+    const [jobsRes, resumesRes] = await Promise.all([
+      fetch("/api/jobs").then((r) => r.json()),
+      fetch("/api/resumes").then((r) => r.json()),
+    ]);
+    state.jobs = jobsRes.jobs || [];
+    state.resumes = resumesRes.resumes || [];
+  } else {
+    state.jobs = state.clientEngine.jobs;
+    state.resumes = state.clientEngine.resumes;
+  }
+
   state.learnedWeights = healthRes.learned_weights;
+  const runtimeBadge = state.backendOnline ? "FastAPI Live Backend" : "Browser DS Engine (GitHub Pages)";
 
   $("headerStats").innerHTML = `
     <span class="pill">${healthRes.jobs_count} Benchmark Jobs</span>
     <span class="pill">${healthRes.resumes_count} Indexed Resumes</span>
-    <span class="pill">LSA + BM25 + Skill Graph</span>
+    <span class="pill">${runtimeBadge}</span>
   `;
 
   const sel = $("jobSelect");
+  const prevVal = sel.value;
   sel.innerHTML = state.jobs
     .map((j) => `<option value="${j.id}">${j.id}: ${j.title} (${j.min_experience}+ yrs)</option>`)
     .join("");
+  if (prevVal && state.jobs.some((j) => j.id === prevVal)) {
+    sel.value = prevVal;
+  }
 
   renderPool(state.resumes);
   await runRanking();
@@ -116,22 +156,27 @@ async function runRanking() {
     payload.job_id = $("jobSelect").value;
   }
 
-  const res = await fetch("/api/rank", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    alert(data.detail || "Ranking failed");
-    return;
+  let data;
+  if (state.backendOnline) {
+    const res = await fetch("/api/rank", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    data = await res.json();
+    if (!res.ok) {
+      alert(data.detail || "Ranking failed");
+      return;
+    }
+  } else {
+    data = state.clientEngine.rank(payload);
   }
 
   renderJobSummary(data.job);
-  renderRankedResults(data.results, data.weights_used, data.mode);
+  renderRankedResults(data.results);
 }
 
-function renderRankedResults(results, weightsUsed, mode) {
+function renderRankedResults(results) {
   const list = $("rankedList");
   if (!results.length) {
     list.innerHTML = `<div class="card">No resumes matched.</div>`;
@@ -187,7 +232,9 @@ function renderRankedResults(results, weightsUsed, mode) {
 }
 
 async function loadEvaluation() {
-  const data = await fetch("/api/evaluate").then((r) => r.json());
+  const data = state.backendOnline
+    ? await fetch("/api/evaluate").then((r) => r.json())
+    : state.clientEngine.benchmark;
   const models = data.models || {};
   const entries = Object.entries(models);
 
@@ -321,39 +368,66 @@ function bindPoolEvents() {
     e.preventDefault();
     const fileInput = $("uploadFile");
     if (!fileInput.files.length) return;
-    const fd = new FormData();
-    fd.append("file", fileInput.files[0]);
-    fd.append("name", $("uploadName").value);
-    fd.append("current_role", $("uploadRole").value);
+    const file = fileInput.files[0];
 
-    const res = await fetch("/api/resumes/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) {
-      $("uploadStatus").textContent = `Error: ${data.detail}`;
-      return;
+    if (state.backendOnline) {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", $("uploadName").value);
+      fd.append("current_role", $("uploadRole").value);
+      const res = await fetch("/api/resumes/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        $("uploadStatus").textContent = `Error: ${data.detail}`;
+        return;
+      }
+      $("uploadStatus").textContent = `Uploaded & indexed ${data.resume.name} (${data.resume.skills.length} skills extracted).`;
+    } else {
+      const ext = file.name.split(".").pop().toLowerCase();
+      if (!["txt", "md"].includes(ext)) {
+        $("uploadStatus").textContent = "In static GitHub Pages mode, upload .txt/.md files or paste text below (run local FastAPI for .pdf/.docx).";
+        return;
+      }
+      const text = await file.text();
+      const inferredName = $("uploadName").value.trim() || file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+      const added = state.clientEngine.addTextResume({
+        name: inferredName,
+        current_role: $("uploadRole").value,
+        text,
+      });
+      $("uploadStatus").textContent = `Indexed ${added.name} in browser (${added.skills.length} skills extracted).`;
     }
-    $("uploadStatus").textContent = `Uploaded & indexed ${data.resume.name} (${data.resume.skills.length} skills extracted).`;
+
     $("uploadForm").reset();
     await loadInitialData();
   });
 
   $("pasteForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const res = await fetch("/api/resumes/text", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    if (state.backendOnline) {
+      const res = await fetch("/api/resumes/text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: $("pasteName").value,
+          current_role: $("pasteRole").value,
+          text: $("pasteText").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        $("uploadStatus").textContent = `Error: ${data.detail}`;
+        return;
+      }
+      $("uploadStatus").textContent = `Added & indexed ${data.resume.name} (${data.resume.skills.length} skills extracted).`;
+    } else {
+      const added = state.clientEngine.addTextResume({
         name: $("pasteName").value,
         current_role: $("pasteRole").value,
         text: $("pasteText").value,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      $("uploadStatus").textContent = `Error: ${data.detail}`;
-      return;
+      });
+      $("uploadStatus").textContent = `Added & indexed ${added.name} in browser (${added.skills.length} skills extracted).`;
     }
-    $("uploadStatus").textContent = `Added & indexed ${data.resume.name} (${data.resume.skills.length} skills extracted).`;
     $("pasteForm").reset();
     await loadInitialData();
   });
