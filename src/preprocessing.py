@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import re
 from dataclasses import dataclass
 
@@ -30,6 +31,7 @@ EDUCATION_PATTERNS: list[tuple[str, str]] = [
     ("phd", r"\b(ph\.?\s*d\.?|doctorate|doctoral)\b"),
     ("masters", r"\b(m\.?\s*s\.?|m\.?\s*tech|m\.?\s*stat|mba|master'?s|masters)\b"),
     ("bachelors", r"\b(b\.?\s*tech|b\.?\s*e\.?|b\.?\s*sc|b\.?\s*s\.?|b\.?\s*a\.?|b\.?\s*com|b\.?\s*des|bachelor'?s|bachelors)\b"),
+    ("high_school", r"\b(high\s*school|secondary\s*school|diploma|ged|12th)\b"),
 ]
 
 
@@ -119,10 +121,11 @@ def extract_years_experience(text: str) -> float:
             return max(vals)
 
     # Fallback: estimate span from YYYY-YYYY ranges
-    ranges = re.findall(r"(20\d{2})\s*[-–]\s*(20\d{2}|present|current)", lowered)
+    ranges = re.findall(r"((?:19|20)\d{2})\s*[-–]\s*((?:19|20)\d{2}|present|current)", lowered)
     if ranges:
+        current_year = datetime.now().year
         starts = [int(s) for s, _ in ranges]
-        ends = [2026 if e in {"present", "current"} else int(e) for _, e in ranges]
+        ends = [current_year if e in {"present", "current"} else int(e) for _, e in ranges]
         return float(max(0, max(ends) - min(starts)))
     return 0.0
 
@@ -136,9 +139,20 @@ def extract_education_level(text: str) -> str:
     return "bachelors"
 
 
+SECTION_ALIASES: dict[str, tuple[str, ...]] = {
+    "summary": ("summary", "profile", "objective", "about", "professional summary"),
+    "education": ("education", "academic background", "academics", "qualifications"),
+    "experience": ("experience", "work experience", "professional experience", "employment"),
+    "skills": ("skills", "technical skills", "core skills", "competencies", "tech stack"),
+    "projects": ("projects", "key projects", "selected projects"),
+    "certifications": ("certifications", "certificates", "awards", "licenses"),
+}
+
+
 def extract_sections(text: str) -> dict[str, str]:
     """Split resume text into common structural sections."""
-    headers = ("summary", "education", "experience", "skills", "projects", "certifications")
+    alias_lookup = {alias: key for key, aliases in SECTION_ALIASES.items() for alias in aliases}
+    sorted_aliases = sorted(alias_lookup.keys(), key=len, reverse=True)
     sections: dict[str, list[str]] = {"header": []}
     current = "header"
     for line in text.splitlines():
@@ -146,9 +160,12 @@ def extract_sections(text: str) -> dict[str, str]:
         if not stripped:
             continue
         low = stripped.lower().rstrip(":")
-        matched_header = next((h for h in headers if low == h or low.startswith(f"{h}:")), None)
-        if matched_header:
-            current = matched_header
+        matched_alias = next(
+            (a for a in sorted_aliases if low == a or low.startswith(f"{a}:")),
+            None,
+        )
+        if matched_alias:
+            current = alias_lookup[matched_alias]
             sections.setdefault(current, [])
             rest = stripped.split(":", 1)[1].strip() if ":" in stripped else ""
             if rest:

@@ -13,9 +13,13 @@ SKILL_TAXONOMY: dict[str, dict[str, object]] = {
     "typescript": {"category": "programming", "aliases": ["ts"]},
     "java": {"category": "programming", "aliases": ["jdk"]},
     "c++": {"category": "programming", "aliases": ["cpp"]},
+    "go": {"category": "programming", "aliases": ["golang"]},
+    "rust": {"category": "programming", "aliases": ["rustlang"]},
     "r": {"category": "programming", "aliases": ["rlang", "r language"]},
     "sql": {"category": "data", "aliases": ["t-sql", "pl/sql", "mysql", "sqlite"]},
     "postgresql": {"category": "data", "aliases": ["postgres", "psql"]},
+    "mongodb": {"category": "data", "aliases": ["mongo"]},
+    "elasticsearch": {"category": "data", "aliases": ["elastic search", "opensearch"]},
     "bigquery": {"category": "data", "aliases": ["google bigquery"]},
     "snowflake": {"category": "data", "aliases": ["snowflake db"]},
     "dbt": {"category": "data", "aliases": ["data build tool"]},
@@ -32,7 +36,8 @@ SKILL_TAXONOMY: dict[str, dict[str, object]] = {
     "pytorch": {"category": "ml_ai", "aliases": ["torch"]},
     "tensorflow": {"category": "ml_ai", "aliases": ["tf", "keras"]},
     "nlp": {"category": "ml_ai", "aliases": ["natural language processing", "text mining", "computational linguistics"]},
-    "transformers": {"category": "ml_ai", "aliases": ["bert", "sentence transformers", "llm", "llms"]},
+    "transformers": {"category": "ml_ai", "aliases": ["bert", "sentence transformers"]},
+    "llm": {"category": "ml_ai", "aliases": ["llms", "large language models", "large language model", "rag", "langchain"]},
     "huggingface": {"category": "ml_ai", "aliases": ["hugging face"]},
     "information retrieval": {"category": "ml_ai", "aliases": ["semantic search", "search ranking", "bm25", "document retrieval"]},
     "vector databases": {"category": "ml_ai", "aliases": ["vector database", "vector db", "qdrant", "pinecone", "faiss", "milvus"]},
@@ -64,6 +69,8 @@ SKILL_TAXONOMY: dict[str, dict[str, object]] = {
     "docker": {"category": "cloud_ops", "aliases": ["containers", "containerization"]},
     "kubernetes": {"category": "cloud_ops", "aliases": ["k8s", "eks", "gke"]},
     "aws": {"category": "cloud_ops", "aliases": ["amazon web services", "ec2", "s3"]},
+    "gcp": {"category": "cloud_ops", "aliases": ["google cloud", "google cloud platform"]},
+    "azure": {"category": "cloud_ops", "aliases": ["microsoft azure"]},
     "terraform": {"category": "cloud_ops", "aliases": ["iac", "infrastructure as code"]},
     "ci/cd": {"category": "cloud_ops", "aliases": ["cicd", "github actions", "jenkins"]},
     "mlops": {"category": "cloud_ops", "aliases": ["ml ops", "model serving"]},
@@ -85,7 +92,8 @@ SKILL_TAXONOMY: dict[str, dict[str, object]] = {
 RELATED_SKILLS: dict[str, dict[str, float]] = {
     "apache spark": {"pyspark": 0.85, "etl": 0.4},
     "pyspark": {"apache spark": 0.85, "python": 0.35},
-    "postgresql": {"sql": 0.6},
+    "sql": {"postgresql": 0.65, "bigquery": 0.5, "snowflake": 0.5},
+    "postgresql": {"sql": 0.65},
     "bigquery": {"sql": 0.5, "data warehousing": 0.55},
     "snowflake": {"sql": 0.5, "data warehousing": 0.65},
     "pytorch": {"tensorflow": 0.65, "deep learning": 0.6},
@@ -94,10 +102,18 @@ RELATED_SKILLS: dict[str, dict[str, float]] = {
     "xgboost": {"scikit-learn": 0.55, "machine learning": 0.55},
     "tableau": {"power bi": 0.7, "data visualization": 0.65},
     "power bi": {"tableau": 0.7, "data visualization": 0.65},
-    "transformers": {"nlp": 0.6, "huggingface": 0.75},
-    "huggingface": {"transformers": 0.75, "nlp": 0.5},
+    "nlp": {"transformers": 0.65, "llm": 0.55},
+    "transformers": {"nlp": 0.6, "huggingface": 0.75, "llm": 0.7},
+    "llm": {"transformers": 0.7, "nlp": 0.6, "huggingface": 0.55},
+    "huggingface": {"transformers": 0.75, "nlp": 0.5, "llm": 0.55},
+    "docker": {"kubernetes": 0.55},
     "kubernetes": {"docker": 0.55},
+    "aws": {"gcp": 0.45, "azure": 0.45},
+    "gcp": {"aws": 0.45, "azure": 0.45},
+    "azure": {"aws": 0.45, "gcp": 0.45},
     "next.js": {"react": 0.7, "typescript": 0.4},
+    "information retrieval": {"elasticsearch": 0.6, "vector databases": 0.6},
+    "elasticsearch": {"information retrieval": 0.6},
 }
 
 
@@ -138,6 +154,11 @@ def extract_skills_from_text(text: str) -> list[str]:
     candidates = sorted(ALIAS_TO_CANONICAL.keys(), key=len, reverse=True)
     found: set[str] = set()
     for form in candidates:
+        # Guard single-letter 'r' against initials ("R. Sharma") or "R&D"
+        if form == "r":
+            if re.search(r"(?<![A-Za-z0-9])R(?![A-Za-z0-9&\.])", text):
+                found.add("r")
+            continue
         # Handle special characters like c++, a/b testing, next.js, ci/cd
         escaped = re.escape(form)
         pattern = rf"(?<![a-z0-9]){escaped}(?![a-z0-9])"
@@ -179,8 +200,15 @@ def compute_skill_alignment(
     missing_pref = [s for s in pref if s not in cand]
 
     req_coverage = req_score_sum / len(req) if req else 1.0
-    pref_coverage = len(matched_pref) / len(pref) if pref else 0.5
-    combined_score = 0.78 * req_coverage + 0.22 * pref_coverage
+    pref_coverage = len(matched_pref) / len(pref) if pref else 1.0
+    if req and pref:
+        combined_score = 0.78 * req_coverage + 0.22 * pref_coverage
+    elif req:
+        combined_score = req_coverage
+    elif pref:
+        combined_score = pref_coverage
+    else:
+        combined_score = 1.0
 
     return {
         "score": round(min(1.0, combined_score), 4),

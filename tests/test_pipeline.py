@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import unittest
 import zipfile
 from pathlib import Path
 
+os.environ["DISABLE_PORTAL_PERSISTENCE"] = "1"
+
 from fastapi import UploadFile
+from fastapi.testclient import TestClient
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
@@ -17,6 +21,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from app.main import (
     RankRequest,
+    app,
     evaluate_models,
     health,
     list_jobs,
@@ -53,6 +58,16 @@ class TestSkillAndPreprocessing(unittest.TestCase):
         res = compute_skill_alignment(["apache spark"], [], ["pyspark"])
         self.assertEqual(res["partial_required"], ["apache spark"])
         self.assertGreater(res["score"], 0.3)
+
+    def test_empty_preferred_skills_allows_full_score(self) -> None:
+        res = compute_skill_alignment(["python", "sql"], [], ["python", "sql"])
+        self.assertEqual(res["score"], 1.0)
+
+    def test_r_skill_avoids_initials_false_positive(self) -> None:
+        extracted = extract_skills_from_text("R. Sharma leads R&D in Python and SQL.")
+        self.assertNotIn("r", extracted)
+        extracted_r = extract_skills_from_text("Skills: Python, R, Statistics.")
+        self.assertIn("r", extracted_r)
 
 
 class TestDocumentParser(unittest.TestCase):
@@ -134,6 +149,69 @@ class TestFastAPIEndpoints(unittest.TestCase):
         )
         res = upload_resume(file=upload, name="Vikram Upload Test", current_role="Backend Engineer")
         self.assertIn("fastapi", res["resume"]["skills"])
+
+    def test_dual_portal_auth_candidate_and_hr_flows(self) -> None:
+        client = TestClient(app)
+
+        # Demo logins for Candidate and HR portals
+        cand_login = client.post(
+            "/api/auth/login",
+            json={"email": "priya.nair@demo.ai", "password": "demo123", "role": "candidate"},
+        )
+        self.assertEqual(cand_login.status_code, 200)
+        self.assertEqual(cand_login.json()["user"]["role"], "candidate")
+
+        hr_login = client.post(
+            "/api/auth/login",
+            json={"email": "hr@talentpulse.ai", "password": "demo123", "role": "hr"},
+        )
+        self.assertEqual(hr_login.status_code, 200)
+        self.assertEqual(hr_login.json()["user"]["role"], "hr")
+
+        # Candidate Resume Tester
+        test_res = client.post(
+            "/api/candidate/test-resume",
+            json={
+                "resume_text": "Summary: Senior NLP Engineer.\nExperience: 4 years building PyTorch Transformers and FastAPI microservices (+22% NDCG).\nEducation: M.Tech CS\nSkills: Python, PyTorch, NLP, Transformers, FastAPI, Docker",
+                "job_id": "JOB-002",
+            },
+        )
+        self.assertEqual(test_res.status_code, 200)
+        self.assertGreater(test_res.json()["match_percentage"], 60.0)
+
+        # Candidate Best Job For You Finder
+        finder_res = client.post(
+            "/api/candidate/find-jobs",
+            json={
+                "resume_text": "4 years Python, PyTorch, Transformers, NLP, FastAPI, Docker, Information Retrieval",
+                "top_k": 5,
+            },
+        )
+        self.assertEqual(finder_res.status_code, 200)
+        self.assertEqual(finder_res.json()["results"][0]["job"]["id"], "JOB-002")
+
+        # Candidate applies -> HR updates status to shortlisted
+        apply_res = client.post(
+            "/api/applications",
+            json={
+                "job_id": "JOB-004",
+                "candidate_name": "Elena Test",
+                "candidate_email": "elena.test@demo.ai",
+                "current_role": "Backend Engineer",
+                "resume_text": "4 years Python, FastAPI, PostgreSQL, Redis, Docker, REST API, Git, Unit Testing.",
+                "cover_note": "Excited about Core Platform role.",
+            },
+        )
+        self.assertEqual(apply_res.status_code, 200)
+        app_id = apply_res.json()["application"]["id"]
+        self.assertEqual(apply_res.json()["application"]["status"], "pending")
+
+        patch_res = client.patch(
+            f"/api/applications/{app_id}",
+            json={"status": "shortlisted", "hr_notes": "Strong backend fit."},
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.json()["application"]["status"], "shortlisted")
 
 
 if __name__ == "__main__":

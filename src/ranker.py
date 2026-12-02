@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import re
 from dataclasses import dataclass
 from typing import Any, Sequence
 
@@ -158,7 +160,7 @@ class IntelligentResumeRanker:
             job.get("education_required"),
         )
         if cache_key in self._pair_feature_cache:
-            return [dict(row) for row in self._pair_feature_cache[cache_key]]
+            return [copy.deepcopy(row) for row in self._pair_feature_cache[cache_key]]
 
         job_text = f"{job.get('title', '')}\n{job.get('description', '')}"
         parsed_job = parse_document(
@@ -174,7 +176,7 @@ class IntelligentResumeRanker:
         job_lsa = self.vectorizer.transform_lsa([job_text])[0]
 
         tfidf_sims = np.clip(self.resume_tfidf @ job_tfidf, 0.0, 1.0)
-        lsa_sims = np.clip((self.resume_lsa @ job_lsa + 1.0) / 2.0, 0.0, 1.0)
+        lsa_sims = np.clip(self.resume_lsa @ job_lsa, 0.0, 1.0)
         bm25_scores = self.bm25.score_normalized(job_text)
 
         rows: list[dict[str, Any]] = []
@@ -215,7 +217,7 @@ class IntelligentResumeRanker:
                 }
             )
         self._pair_feature_cache[cache_key] = rows
-        return [dict(row) for row in rows]
+        return [copy.deepcopy(row) for row in rows]
 
     def rank(
         self,
@@ -248,37 +250,208 @@ class IntelligentResumeRanker:
         for rank_idx, item in enumerate(pairs, start=1):
             item["rank"] = rank_idx
 
-        return pairs[:top_k] if top_k else pairs
+        if top_k is not None and top_k > 0:
+            return pairs[:top_k]
+        return pairs
 
     def fit_ltr_weights(
         self,
         jobs: Sequence[dict[str, Any]],
         relevance_labels: dict[str, dict[str, int]],
     ) -> RankingWeights:
-        """Fit constrained non-negative feature weights via L2-regularized MSE on graded relevance."""
-        x_rows: list[list[float]] = []
-        y_vals: list[float] = []
+        """Fit constrained non-negative feature weights via pairwise logistic LTR loss."""
+        pair_diffs: list[np.ndarray] = []
+        pair_weights: list[float] = []
 
         for job in jobs:
             job_id = job["id"]
             job_labels = relevance_labels.get(job_id, {})
-            for item in self.compute_pair_features(job):
-                feats = item["features"]
-                x_rows.append([feats[k] for k in FEATURE_ORDER])
-                y_vals.append(float(job_labels.get(item["resume_id"], 0)) / 3.0)
+            items = self.compute_pair_features(job)
+            feat_mat = np.array(
+                [[item["features"][k] for k in FEATURE_ORDER] for item in items],
+                dtype=np.float64,
+            )
+            rels = [int(job_labels.get(item["resume_id"], 0)) for item in items]
+            for i in range(len(items)):
+                for j in range(len(items)):
+                    delta_rel = rels[i] - rels[j]
+                    if delta_rel > 0:
+                        pair_diffs.append(feat_mat[i] - feat_mat[j])
+                        pair_weights.append(float(delta_rel))
 
-        X = np.array(x_rows, dtype=np.float64)
-        y = np.array(y_vals, dtype=np.float64)
+        if not pair_diffs:
+            return RankingWeights()
+
+        D = np.array(pair_diffs, dtype=np.float64)
+        pw = np.array(pair_weights, dtype=np.float64)
+        pw /= np.sum(pw)
+        prior_w = RankingWeights().as_vector()
 
         def loss(w: np.ndarray) -> float:
-            preds = X @ w
-            mse = float(np.mean((preds - y) ** 2))
-            reg = 0.01 * float(np.sum((w - np.ones_like(w) / len(w)) ** 2))
-            return mse + reg
+            # Smooth pairwise logistic loss scaled for [0, 1] feature differences
+            logits = np.clip(6.0 * (D @ w), -30.0, 30.0)
+            rank_loss = float(np.sum(pw * np.logaddexp(0.0, -logits)))
+            reg = 0.12 * float(np.sum((w - prior_w) ** 2))
+            return rank_loss + reg
 
-        init_w = RankingWeights().as_vector()
-        bounds = [(0.02, 0.85)] * len(FEATURE_ORDER)
+        init_w = prior_w.copy()
+        bounds = [(0.04, 0.55)] * len(FEATURE_ORDER)
         constraints = {"type": "eq", "fun": lambda w: float(np.sum(w) - 1.0)}
         res = minimize(loss, init_w, method="SLSQP", bounds=bounds, constraints=constraints)
         opt_w = res.x if res.success else init_w
         return RankingWeights(**{k: float(v) for k, v in zip(FEATURE_ORDER, opt_w)})
+
+    def score_resume_against_job(
+        self,
+        resume_text: str,
+        job: dict[str, Any],
+        explicit_skills: Sequence[str] | None = None,
+        years_experience: float | None = None,
+        education: str | None = None,
+        weights: RankingWeights | None = None,
+        candidate_name: str = "Candidate",
+    ) -> dict[str, Any]:
+        """Evaluate an arbitrary/unsaved resume text against a job with ATS audit tips."""
+        if not self.is_fitted:
+            raise RuntimeError("Ranker must be fitted before scoring.")
+
+        parsed_cand = parse_document(resume_text, explicit_skills=list(explicit_skills) if explicit_skills else None)
+        cand_skills = normalize_skills(explicit_skills or parsed_cand.skills)
+        cand_years = float(years_experience if years_experience is not None else parsed_cand.years_experience)
+        cand_edu = str(education or parsed_cand.education_level)
+
+        job_text = f"{job.get('title', '')}\n{job.get('description', '')}"
+        parsed_job = parse_document(
+            job_text,
+            explicit_skills=[*job.get("required_skills", []), *job.get("preferred_skills", [])],
+        )
+        req_skills = normalize_skills(job.get("required_skills", []) or parsed_job.skills)
+        pref_skills = normalize_skills(job.get("preferred_skills", []))
+        min_exp = float(job.get("min_experience", parsed_job.years_experience or 0))
+        req_edu = str(job.get("education_required", parsed_job.education_level or "bachelors"))
+
+        cand_tfidf = self.vectorizer.transform_tfidf([resume_text])[0]
+        cand_lsa = self.vectorizer.transform_lsa([resume_text])[0]
+        job_tfidf = self.vectorizer.transform_tfidf([job_text])[0]
+        job_lsa = self.vectorizer.transform_lsa([job_text])[0]
+
+        tfidf_sim = float(np.clip(cand_tfidf @ job_tfidf, 0.0, 1.0))
+        lsa_sim = float(np.clip(cand_lsa @ job_lsa, 0.0, 1.0))
+
+        # Score candidate text directly against job tokens using fitted BM25 IDF
+        from collections import Counter
+        from src.preprocessing import generate_ngrams, tokenize
+
+        cand_terms = generate_ngrams(tokenize(resume_text), (1, 2))
+        job_terms = generate_ngrams(tokenize(job_text), (1, 2))
+        cand_counts = Counter(cand_terms)
+        dl = max(1, len(cand_terms))
+        norm_factor = 1.0 - self.bm25.b + self.bm25.b * (dl / max(1.0, self.bm25.avg_doc_len))
+        raw_bm25 = 0.0
+        for term in job_terms:
+            tf = cand_counts.get(term, 0)
+            if tf > 0:
+                idf = self.bm25.idf.get(term, 0.0)
+                raw_bm25 += idf * ((tf * (self.bm25.k1 + 1.0)) / (tf + self.bm25.k1 * norm_factor))
+        corpus_bm25 = self.bm25.score_all(job_text)
+        corpus_max = float(np.max(corpus_bm25)) if len(corpus_bm25) else 0.0
+        bm25_sim = float(np.clip(raw_bm25 / max(corpus_max, raw_bm25, 1e-6), 0.0, 1.0))
+
+        skill_info = compute_skill_alignment(req_skills, pref_skills, cand_skills)
+        exp_score = compute_experience_score(cand_years, min_exp)
+        edu_score = compute_education_score(cand_edu, req_edu)
+
+        features = {
+            "skill_score": float(skill_info["score"]),
+            "semantic_lsa_score": round(lsa_sim, 4),
+            "bm25_score": round(bm25_sim, 4),
+            "tfidf_score": round(tfidf_sim, 4),
+            "experience_score": float(exp_score),
+            "education_score": float(edu_score),
+        }
+
+        w = (weights or RankingWeights()).as_dict()
+        composite = sum(w[k] * features[k] for k in FEATURE_ORDER)
+
+        # ATS audit diagnostics & actionable suggestions
+        word_count = len(re.findall(r"\b\w+\b", resume_text))
+        has_metrics = bool(re.search(r"\b\d+(?:\.\d+)?%|\b\d+\+|\$\d+", resume_text))
+        expected_sections = ["summary", "experience", "education", "skills"]
+        present_sections = [s for s in expected_sections if s in parsed_cand.sections]
+        missing_sections = [s for s in expected_sections if s not in parsed_cand.sections]
+
+        recommendations: list[str] = []
+        if skill_info["missing_required"]:
+            recommendations.append(
+                f"Add or demonstrate missing required skills: {', '.join(skill_info['missing_required'][:6])}."
+            )
+        if skill_info["partial_required"]:
+            recommendations.append(
+                f"You have related experience for {', '.join(skill_info['partial_required'])}; mention exact target tools if applicable."
+            )
+        if skill_info["missing_preferred"]:
+            recommendations.append(
+                f"Bonus skills that can boost your rank: {', '.join(skill_info['missing_preferred'][:4])}."
+            )
+        if cand_years < min_exp:
+            recommendations.append(
+                f"Role asks for {min_exp:g}+ yrs (detected {cand_years:g} yrs). Emphasize impactful project ownership."
+            )
+        if missing_sections:
+            recommendations.append(
+                f"Include clear ATS section headings for: {', '.join(missing_sections)}."
+            )
+        if not has_metrics:
+            recommendations.append(
+                "Quantify impact with numbers/metrics (e.g., '+18% accuracy', '10k+ req/s', '3x faster')."
+            )
+        if word_count < 90:
+            recommendations.append("Resume text is brief (<90 words); expand bullet points with concrete tools and outcomes.")
+
+        return {
+            "job": job,
+            "raw_score": round(float(composite), 4),
+            "match_percentage": round(float(composite) * 100.0, 1),
+            "features": features,
+            "skill_analysis": skill_info,
+            "parsed_profile": {
+                "years_experience": cand_years,
+                "education": cand_edu,
+                "skills": cand_skills,
+                "sections_found": present_sections,
+                "missing_sections": missing_sections,
+                "word_count": word_count,
+                "has_quantified_metrics": has_metrics,
+            },
+            "explanation": _build_explanation(candidate_name, cand_years, min_exp, skill_info, features),
+            "recommendations": recommendations,
+        }
+
+    def recommend_jobs_for_resume(
+        self,
+        resume_text: str,
+        jobs: Sequence[dict[str, Any]],
+        explicit_skills: Sequence[str] | None = None,
+        years_experience: float | None = None,
+        education: str | None = None,
+        weights: RankingWeights | None = None,
+        top_k: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Rank open jobs for a candidate resume ('Best Job For You' finder)."""
+        scored = [
+            self.score_resume_against_job(
+                resume_text=resume_text,
+                job=job,
+                explicit_skills=explicit_skills,
+                years_experience=years_experience,
+                education=education,
+                weights=weights,
+            )
+            for job in jobs
+        ]
+        scored.sort(key=lambda x: (x["raw_score"], x["features"]["skill_score"]), reverse=True)
+        for idx, item in enumerate(scored, start=1):
+            item["rank"] = idx
+        if top_k is not None and top_k > 0:
+            return scored[:top_k]
+        return scored

@@ -3,39 +3,519 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Intelligent Job Matching &amp; Resume Ranking System</title>
+  <title>TalentPulse AI — Intelligent Resume Builder, Job Matcher &amp; HR Ranking</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- TOP NAVIGATION -->
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-badge">DS</div>
-        <div>
-          <h1>Intelligent Job Matching &amp; Resume Ranking System</h1>
-          <p class="subtitle">Hybrid NLP (TF-IDF + LSA + BM25) &middot; Skill Ontology &middot; Learning-to-Rank &amp; IR Evaluation</p>
-        </div>
-      </div>
-      <div class="header-stats" id="headerStats">
-        <span class="pill">Loading corpus...</span>
+      <button class="brand brand-btn" id="brandHomeBtn" type="button">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24">
+            <defs>
+              <linearGradient id="logoGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#c2dcf8" />
+                <stop offset="100%" stop-color="#5d94d4" />
+              </linearGradient>
+            </defs>
+            <path d="M16 3 L24 16 L16 29 L8 16 Z" fill="none" stroke="url(#logoGrad)" stroke-width="2" />
+            <circle cx="16" cy="16" r="3.5" fill="url(#logoGrad)" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>TalentPulse AI</strong>
+          <small>Intelligent Career &amp; Recruiting OS</small>
+        </span>
+      </button>
+
+      <!-- Minimal pre-login nav; full portal controls appear only after login -->
+      <nav class="main-nav" id="publicNav">
+        <button class="nav-link active" id="navLoginBtn" type="button">Sign In</button>
+        <button class="nav-link" id="navCandDemoBtn" type="button">Candidate Interactive Demo</button>
+        <button class="nav-link" id="navHrDemoBtn" type="button">HR Interactive Demo</button>
+      </nav>
+
+      <div class="topbar-actions" id="topbarActions">
+        <span class="runtime-pill" id="runtimePill">Connecting...</span>
       </div>
     </div>
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="studio">Rank &amp; Match Studio</button>
-      <button class="tab" data-tab="evaluation">IR Evaluation &amp; Ablation Lab</button>
-      <button class="tab" data-tab="corpus">Candidate Pool &amp; Upload</button>
-    </nav>
   </header>
 
-  <main class="container">
-    <!-- TAB 1: RANK & MATCH STUDIO -->
-    <section id="tab-studio" class="tab-panel active">
+  <!-- ======================================================================= -->
+  <!-- VIEW 1 (DEFAULT): LOGIN-FIRST PORTAL GATE                               -->
+  <!-- ======================================================================= -->
+  <main id="view-auth" class="view active">
+    <div class="login-gate-grid">
+      <!-- Left: Obsidian + Ice-Blue Brand & Demo Entry -->
+      <section class="gate-hero">
+        <span class="eyebrow-pill">Hybrid NLP &middot; Skill Ontology &middot; Learning-to-Rank</span>
+        <h1 class="hero-title">Sign In to Build Resumes &amp; Match Talent with AI</h1>
+        <p class="muted" style="font-size:0.95rem;max-width:520px">
+          Choose your portal on the right to sign in and unlock the full workspace—or step through our
+          <strong>page-by-page interactive demo</strong> first to experience every feature live.
+        </p>
+
+        <div class="gate-crystal-wrap" aria-hidden="true">
+          <div class="ambient-glow"></div>
+          <svg class="crystal-art" viewBox="0 0 420 260" width="100%" height="220">
+            <defs>
+              <radialGradient id="ringGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#8ab4e8" stop-opacity="0.32" />
+                <stop offset="65%" stop-color="#1d3557" stop-opacity="0.14" />
+                <stop offset="100%" stop-color="#05070c" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="crystalEdge" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#e2effd" stop-opacity="0.95" />
+                <stop offset="45%" stop-color="#7aa8d6" stop-opacity="0.65" />
+                <stop offset="100%" stop-color="#18273f" stop-opacity="0.9" />
+              </linearGradient>
+              <linearGradient id="crystalBody" x1="20%" y1="0%" x2="80%" y2="100%">
+                <stop offset="0%" stop-color="#2c4970" stop-opacity="0.55" />
+                <stop offset="50%" stop-color="#0c1524" stop-opacity="0.88" />
+                <stop offset="100%" stop-color="#6fa8e8" stop-opacity="0.35" />
+              </linearGradient>
+              <linearGradient id="basinGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#0a1220" />
+                <stop offset="35%" stop-color="#8bb8e8" stop-opacity="0.8" />
+                <stop offset="65%" stop-color="#18263d" />
+                <stop offset="100%" stop-color="#b9d7f7" stop-opacity="0.7" />
+              </linearGradient>
+            </defs>
+            <circle cx="210" cy="140" r="135" fill="url(#ringGlow)" />
+            <ellipse cx="210" cy="202" rx="126" ry="38" fill="#080d16" fill-opacity="0.85" stroke="url(#basinGrad)" stroke-width="2.6" />
+            <ellipse cx="210" cy="198" rx="110" ry="30" fill="none" stroke="#9ec5f0" stroke-opacity="0.35" stroke-width="1" />
+            <path d="M210 24 L256 128 L210 212 L164 128 Z" fill="url(#crystalBody)" stroke="url(#crystalEdge)" stroke-width="2" />
+            <line x1="210" y1="24" x2="210" y2="212" stroke="#e2effd" stroke-opacity="0.7" stroke-width="1.2" />
+            <circle cx="210" cy="124" r="6" fill="#bfe0ff" />
+            <g transform="translate(18, 50)">
+              <rect width="122" height="44" rx="10" fill="#0d1421" fill-opacity="0.92" stroke="#7aa8d6" stroke-opacity="0.32" />
+              <text x="12" y="19" fill="#8ab4e8" font-size="9.5" font-weight="700">CANDIDATE TOOLS</text>
+              <text x="12" y="34" fill="#f1f5f9" font-size="11.5" font-weight="700">Builder + Tester</text>
+            </g>
+            <g transform="translate(278, 74)">
+              <rect width="126" height="44" rx="10" fill="#0d1421" fill-opacity="0.92" stroke="#34d399" stroke-opacity="0.35" />
+              <text x="12" y="19" fill="#34d399" font-size="9.5" font-weight="700">HR PORTAL</text>
+              <text x="12" y="34" fill="#f1f5f9" font-size="11.5" font-weight="700">Shortlist &amp; Rank</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="gate-demo-strip">
+          <div class="demo-strip-label">New here? Try the Page-by-Page Interactive Demo:</div>
+          <div class="card-btn-row" style="margin-top:8px">
+            <button class="btn-glass" id="gateStartCandDemoBtn" type="button">
+              &#9654; Candidate Demo (4 Pages)
+            </button>
+            <button class="btn-glass" id="gateStartHrDemoBtn" type="button">
+              &#9654; HR / Company Demo (4 Pages)
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Portal Login / Registration Card -->
+      <section class="glass-card auth-card">
+        <div class="auth-portal-toggle" role="tablist">
+          <button class="portal-tab active" id="authRoleCandidateBtn" data-role="candidate" type="button">Candidate Login</button>
+          <button class="portal-tab" id="authRoleHrBtn" data-role="hr" type="button">HR / Company Login</button>
+        </div>
+
+        <div class="auth-subtabs">
+          <button class="subtab active" id="authModeLoginBtn" type="button">Sign In</button>
+          <button class="subtab" id="authModeRegisterBtn" type="button">Create Account</button>
+        </div>
+
+        <form id="authForm" class="stack-form">
+          <div id="registerFields" class="hidden">
+            <div class="field">
+              <label for="authName">Full Name</label>
+              <input id="authName" type="text" placeholder="e.g. Elena Rostova" />
+            </div>
+            <div class="field hidden" id="authCompanyWrap">
+              <label for="authCompany">Company Name</label>
+              <input id="authCompany" type="text" placeholder="e.g. Horizon AI Labs" />
+            </div>
+            <div class="field">
+              <label for="authHeadline">Current Role / Title</label>
+              <input id="authHeadline" type="text" placeholder="e.g. Data Scientist / Technical Recruiter" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="authEmail">Email Address</label>
+            <input id="authEmail" type="email" required placeholder="priya.nair@demo.ai" />
+          </div>
+          <div class="field">
+            <label for="authPassword">Password</label>
+            <input id="authPassword" type="password" required placeholder="Enter password" />
+          </div>
+
+          <div id="authError" class="error-msg hidden"></div>
+
+          <button class="btn-ice" id="authSubmitBtn" type="submit">Sign In to Candidate Portal</button>
+        </form>
+
+        <div class="divider"><span>or 1-click demo sign-in</span></div>
+
+        <div class="demo-creds-box" id="demoCredsBox">
+          <div>
+            <strong id="demoCredsTitle">Candidate Demo Account</strong>
+            <div class="muted" id="demoCredsDetail">priya.nair@demo.ai &middot; password: <code>demo123</code></div>
+          </div>
+          <button class="btn-glass btn-sm" id="quickDemoFillBtn" type="button">Demo Sign In</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- VIEW 2: PAGE-BY-PAGE INTERACTIVE DEMO WIZARD                            -->
+  <!-- ======================================================================= -->
+  <main id="view-demo" class="view">
+    <div class="glass-card demo-wizard-header">
+      <div class="demo-wizard-top">
+        <div>
+          <span class="portal-badge" id="demoPortalBadge">Interactive Demo</span>
+          <h2 id="demoWizardTitle" style="margin-top:6px">Page-by-Page Guided Tour</h2>
+          <p class="muted" id="demoWizardSubtitle">Step through each page and test live AI matching without creating an account.</p>
+        </div>
+        <div class="demo-wizard-controls">
+          <button class="btn-glass btn-sm" id="demoSwitchRoleBtn" type="button">Switch Demo Portal</button>
+          <button class="btn-glass btn-sm" id="demoBackToLoginBtn" type="button">Back to Login</button>
+          <button class="btn-ice btn-sm" id="demoEnterFullPortalBtn" type="button">Sign In to Full Portal</button>
+        </div>
+      </div>
+
+      <!-- Stepper Breadcrumb -->
+      <div class="demo-stepper" id="demoStepper"></div>
+      <div class="demo-progress-track">
+        <div class="demo-progress-fill" id="demoProgressFill" style="width:25%"></div>
+      </div>
+    </div>
+
+    <!-- Current Demo Page Content -->
+    <section id="demoPageStage" class="demo-page-stage"></section>
+
+    <!-- Bottom Page Navigation -->
+    <div class="demo-footer-nav glass-card">
+      <button class="btn-glass" id="demoPrevPageBtn" type="button">&larr; Previous Page</button>
+      <span class="muted" id="demoPageCounter">Page 1 of 4</span>
+      <button class="btn-ice" id="demoNextPageBtn" type="button">Next Page &rarr;</button>
+    </div>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- VIEW 3: CANDIDATE PORTAL WORKSPACE (Authenticated Only)                 -->
+  <!-- ======================================================================= -->
+  <main id="view-candidate" class="view">
+    <div class="portal-header glass-card">
+      <div>
+        <span class="portal-badge">Candidate Portal</span>
+        <h2 id="candWelcomeTitle">Welcome back</h2>
+        <p class="muted" id="candWelcomeSub">Build your resume, test ATS fit, and apply to matched jobs.</p>
+      </div>
+      <div class="portal-subnav" id="candTabs">
+        <button class="ptab active" data-ctab="cand-overview" type="button">Dashboard</button>
+        <button class="ptab" data-ctab="cand-builder" type="button">Resume Builder</button>
+        <button class="ptab" data-ctab="cand-tester" type="button">Resume Tester</button>
+        <button class="ptab" data-ctab="cand-finder" type="button">Best Job For You</button>
+        <button class="ptab" data-ctab="cand-apps" type="button">My Applications <span class="badge-count" id="candAppCount">0</span></button>
+      </div>
+    </div>
+
+    <!-- CANDIDATE TAB 1: OVERVIEW -->
+    <section id="cand-overview" class="ctab-panel active">
+      <div class="kpi-grid">
+        <div class="glass-card kpi-card">
+          <span class="muted">Profile Skills Detected</span>
+          <strong id="candKpiSkills">0</strong>
+        </div>
+        <div class="glass-card kpi-card">
+          <span class="muted">Top Job Match</span>
+          <strong id="candKpiTopMatch">0%</strong>
+        </div>
+        <div class="glass-card kpi-card">
+          <span class="muted">Submitted Applications</span>
+          <strong id="candKpiApps">0</strong>
+        </div>
+        <div class="glass-card kpi-card">
+          <span class="muted">Shortlisted / Interviews</span>
+          <strong id="candKpiShortlisted">0</strong>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="glass-card">
+          <div class="card-header-row">
+            <h3>Your Active Resume Profile</h3>
+            <button class="btn-glass btn-sm" id="ovEditResumeBtn" type="button">Edit in Builder</button>
+          </div>
+          <div id="candOverviewProfile"></div>
+        </div>
+        <div class="glass-card">
+          <div class="card-header-row">
+            <h3>Top Recommended Roles For You</h3>
+            <button class="btn-ice btn-sm" id="ovViewAllJobsBtn" type="button">Explore All Matches</button>
+          </div>
+          <div id="candOverviewTopJobs" class="stack-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CANDIDATE TAB 2: RESUME BUILDER -->
+    <section id="cand-builder" class="ctab-panel">
+      <div class="builder-grid">
+        <div class="glass-card">
+          <div class="card-header-row">
+            <h2>AI-Guided Resume Builder</h2>
+            <span class="pill" id="builderSkillCountPill">0 skills</span>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="rbName">Full Name</label>
+              <input id="rbName" type="text" placeholder="Priya Nair" />
+            </div>
+            <div class="field">
+              <label for="rbRole">Target / Current Role</label>
+              <input id="rbRole" type="text" placeholder="Machine Learning & NLP Engineer" />
+            </div>
+          </div>
+
+          <div class="row-3">
+            <div class="field">
+              <label for="rbEmail">Email</label>
+              <input id="rbEmail" type="email" placeholder="name@domain.com" />
+            </div>
+            <div class="field">
+              <label for="rbYears">Years Experience</label>
+              <input id="rbYears" type="number" min="0" max="45" step="0.5" value="3" />
+            </div>
+            <div class="field">
+              <label for="rbEdu">Highest Education</label>
+              <select id="rbEdu">
+                <option value="high_school">High School / Diploma</option>
+                <option value="bachelors" selected>Bachelor's Degree</option>
+                <option value="masters">Master's / MBA</option>
+                <option value="phd">Ph.D. / Doctorate</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="rbDegreeDetail">Degree &amp; University</label>
+            <input id="rbDegreeDetail" type="text" placeholder="M.Tech in Computer Science (AI Specialization)" />
+          </div>
+
+          <div class="field">
+            <label for="rbSummary">Professional Summary</label>
+            <textarea id="rbSummary" rows="3" placeholder="Summarize your domain expertise and measurable impact..."></textarea>
+          </div>
+
+          <div class="field">
+            <div class="card-header-row" style="margin-bottom:6px">
+              <label style="margin:0">Work Experience</label>
+              <button class="btn-glass btn-xs" id="rbAddExpBtn" type="button">+ Add Role</button>
+            </div>
+            <div id="rbExpList" class="exp-builder-list"></div>
+          </div>
+
+          <div class="field">
+            <label for="rbProjects">Projects &amp; Certifications</label>
+            <textarea id="rbProjects" rows="2" placeholder="Highlight key projects, publications, or certifications..."></textarea>
+          </div>
+
+          <div class="field">
+            <label for="rbSkillInput">Skills (click suggested tags or add custom)</label>
+            <div class="skill-input-row">
+              <input id="rbSkillInput" type="text" list="taxonomySkillDatalist" placeholder="Type a skill (e.g. PyTorch, Kubernetes) & press Enter" />
+              <button class="btn-glass btn-sm" id="rbAddSkillBtn" type="button">Add</button>
+            </div>
+            <datalist id="taxonomySkillDatalist"></datalist>
+            <div id="rbSelectedSkills" class="chips"></div>
+            <div class="suggested-skills-box">
+              <span class="muted" style="font-size:0.75rem">Quick-add popular skills:</span>
+              <div id="rbSuggestedSkills" class="chips"></div>
+            </div>
+          </div>
+
+          <div class="card-btn-row">
+            <button class="btn-ice" id="rbSaveBtn" type="button">Save &amp; Sync Profile</button>
+            <button class="btn-glass" id="rbTestBtn" type="button">Test in ATS Analyzer</button>
+            <button class="btn-glass" id="rbFindJobsBtn" type="button">Find Best Jobs</button>
+          </div>
+          <div id="rbStatusMsg" class="status-msg"></div>
+        </div>
+
+        <!-- LIVE ATS RESUME PREVIEW -->
+        <div class="glass-card builder-preview-wrap">
+          <div class="card-header-row">
+            <h3>Live ATS-Formatted Preview</h3>
+            <div class="card-btn-row" style="margin:0">
+              <button class="btn-glass btn-xs" id="rbDownloadTxtBtn" type="button">Download .TXT</button>
+              <button class="btn-ice btn-xs" id="rbPrintPdfBtn" type="button">Print / Save PDF</button>
+            </div>
+          </div>
+          <div id="rbPreviewPaper" class="resume-paper"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CANDIDATE TAB 3: RESUME TESTER -->
+    <section id="cand-tester" class="ctab-panel">
       <div class="studio-grid">
-        <!-- Left control panel -->
-        <aside class="card controls-panel">
+        <aside class="glass-card controls-panel">
+          <h2>ATS Resume Tester</h2>
+          <div class="field">
+            <label for="rtSourceSelect">Resume Source</label>
+            <select id="rtSourceSelect">
+              <option value="builder">Use My Active / Built Resume</option>
+              <option value="paste">Paste Custom Resume Text</option>
+              <option value="upload">Upload File (.pdf, .docx, .txt, .md)</option>
+            </select>
+          </div>
+
+          <div id="rtPasteWrap" class="field hidden">
+            <label for="rtPasteText">Paste Resume Content</label>
+            <textarea id="rtPasteText" rows="6" placeholder="Paste resume text here..."></textarea>
+          </div>
+
+          <div id="rtUploadWrap" class="field hidden">
+            <label for="rtFileInput">Upload Resume File</label>
+            <input id="rtFileInput" type="file" accept=".pdf,.docx,.txt,.md" />
+          </div>
+
+          <div class="divider"><span>Target Job to Test Against</span></div>
+
+          <div class="field">
+            <label for="rtJobSelect">Benchmark Open Role</label>
+            <select id="rtJobSelect"></select>
+          </div>
+          <div class="field">
+            <label for="rtCustomJobTitle">Or Custom Job Title</label>
+            <input id="rtCustomJobTitle" type="text" placeholder="Optional custom role title" />
+          </div>
+          <div class="field">
+            <label for="rtCustomJobDesc">Or Paste Target Job Description</label>
+            <textarea id="rtCustomJobDesc" rows="4" placeholder="Leave blank to test against the selected role above..."></textarea>
+          </div>
+
+          <button class="btn-ice" id="rtRunTestBtn" type="button">Run ATS Match Audit</button>
+        </aside>
+
+        <div class="results-column" id="rtResultArea">
+          <div class="glass-card empty-state">Click "Run ATS Match Audit" to analyze your resume fit, skill gaps, and ATS formatting score.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CANDIDATE TAB 4: BEST JOB FOR YOU FINDER -->
+    <section id="cand-finder" class="ctab-panel">
+      <div class="glass-card finder-toolbar">
+        <div>
+          <h2>Best Job For You Finder</h2>
+          <p class="muted">Ranks every open job against your active resume using our Hybrid Multi-Signal engine.</p>
+        </div>
+        <div class="finder-actions">
+          <select id="finderModeSelect">
+            <option value="hybrid">Hybrid Multi-Signal</option>
+            <option value="learned">Learned LTR Weights</option>
+          </select>
+          <button class="btn-ice" id="runJobFinderBtn" type="button">Refresh Best Matches</button>
+        </div>
+      </div>
+
+      <div id="jobFinderResults" class="stack-list"></div>
+    </section>
+
+    <!-- CANDIDATE TAB 5: MY APPLICATIONS -->
+    <section id="cand-apps" class="ctab-panel">
+      <div class="glass-card">
+        <div class="card-header-row">
+          <div>
+            <h2>My Submitted Applications</h2>
+            <p class="muted">Live status synced with the HR / Company Portal.</p>
+          </div>
+          <button class="btn-glass btn-sm" id="refreshCandAppsBtn" type="button">Refresh Status</button>
+        </div>
+        <div id="candAppsList" class="stack-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- VIEW 4: HR / COMPANY PORTAL WORKSPACE (Authenticated Only)              -->
+  <!-- ======================================================================= -->
+  <main id="view-hr" class="view">
+    <div class="portal-header glass-card">
+      <div>
+        <span class="portal-badge accent-emerald">HR / Company Portal</span>
+        <h2 id="hrWelcomeTitle">Recruiting Command Center</h2>
+        <p class="muted" id="hrWelcomeSub">Review candidate requests, curate shortlists, and rank talent.</p>
+      </div>
+      <div class="portal-subnav" id="hrTabs">
+        <button class="ptab active" data-htab="hr-requests" type="button">Candidate Requests <span class="badge-count" id="hrReqCount">0</span></button>
+        <button class="ptab" data-htab="hr-shortlist" type="button">Shortlisted <span class="badge-count good" id="hrShortCount">0</span></button>
+        <button class="ptab" data-htab="hr-studio" type="button">AI Rank Studio</button>
+        <button class="ptab" data-htab="hr-jobs" type="button">Jobs &amp; Talent Pool</button>
+        <button class="ptab" data-htab="hr-eval" type="button">IR Evaluation Lab</button>
+      </div>
+    </div>
+
+    <!-- HR TAB 1: CANDIDATE REQUESTS INBOX -->
+    <section id="hr-requests" class="htab-panel active">
+      <div class="kpi-grid">
+        <div class="glass-card kpi-card"><span class="muted">Total Requests</span><strong id="hrKpiTotal">0</strong></div>
+        <div class="glass-card kpi-card"><span class="muted">Pending Review</span><strong id="hrKpiPending">0</strong></div>
+        <div class="glass-card kpi-card"><span class="muted">Shortlisted</span><strong id="hrKpiShort">0</strong></div>
+        <div class="glass-card kpi-card"><span class="muted">Interview Stage</span><strong id="hrKpiInterview">0</strong></div>
+      </div>
+
+      <div class="glass-card">
+        <div class="card-header-row">
+          <h3>Incoming Candidate Applications</h3>
+          <div class="filter-bar">
+            <select id="hrReqJobFilter"><option value="">All Open Roles</option></select>
+            <select id="hrReqStatusFilter">
+              <option value="">All Statuses</option>
+              <option value="pending">Pending Review</option>
+              <option value="shortlisted">Shortlisted</option>
+              <option value="interview">Interview</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+        </div>
+        <div id="hrRequestsList" class="stack-list"></div>
+      </div>
+    </section>
+
+    <!-- HR TAB 2: SHORTLISTED CANDIDATES & COMPARISON -->
+    <section id="hr-shortlist" class="htab-panel">
+      <div class="glass-card" style="margin-bottom:16px">
+        <div class="card-header-row">
+          <div>
+            <h2>Shortlisted &amp; Interview Pipeline</h2>
+            <p class="muted">Select 2&ndash;3 shortlisted candidates to compare side-by-side or export your shortlist.</p>
+          </div>
+          <div class="filter-bar">
+            <select id="hrShortJobFilter"><option value="">All Roles</option></select>
+            <button class="btn-glass btn-sm" id="hrCompareBtn" type="button">Compare Selected (0)</button>
+            <button class="btn-ice btn-sm" id="hrExportCsvBtn" type="button">Export Shortlist CSV</button>
+          </div>
+        </div>
+        <div id="hrCompareBox" class="compare-panel hidden"></div>
+        <div id="hrShortlistList" class="stack-list"></div>
+      </div>
+    </section>
+
+    <!-- HR TAB 3: AI RANK & MATCH STUDIO -->
+    <section id="hr-studio" class="htab-panel">
+      <div class="studio-grid">
+        <aside class="glass-card controls-panel">
           <h2>1. Target Job Description</h2>
           <div class="field">
-            <label for="jobSelect">Select Benchmark Role</label>
+            <label for="jobSelect">Select Open Role</label>
             <select id="jobSelect"></select>
           </div>
           <div class="divider"><span>or test custom JD</span></div>
@@ -45,7 +525,7 @@
           </div>
           <div class="field">
             <label for="customDesc">Job Description Text</label>
-            <textarea id="customDesc" rows="5" placeholder="Paste a custom job description here to override the dropdown..."></textarea>
+            <textarea id="customDesc" rows="4" placeholder="Paste a custom job description to override dropdown..."></textarea>
           </div>
           <div class="row-2">
             <div class="field">
@@ -53,7 +533,7 @@
               <input id="customMinExp" type="number" min="0" max="20" step="0.5" placeholder="Auto" />
             </div>
             <div class="field">
-              <label for="customSkills">Required Skills (comma)</label>
+              <label for="customSkills">Required Skills</label>
               <input id="customSkills" type="text" placeholder="Auto-extracted" />
             </div>
           </div>
@@ -73,120 +553,133 @@
 
           <div id="weightControls" class="weights-box">
             <div class="slider-row">
-              <span>Skill Ontology <strong id="wSkillVal">0.42</strong></span>
+              <span>Skill Ontology <strong id="wSkillVal">0.42 (42%)</strong></span>
               <input id="wSkill" type="range" min="0" max="1" step="0.02" value="0.42" />
             </div>
             <div class="slider-row">
-              <span>LSA Semantic <strong id="wLsaVal">0.22</strong></span>
+              <span>LSA Semantic <strong id="wLsaVal">0.22 (22%)</strong></span>
               <input id="wLsa" type="range" min="0" max="1" step="0.02" value="0.22" />
             </div>
             <div class="slider-row">
-              <span>BM25 Lexical <strong id="wBm25Val">0.16</strong></span>
+              <span>BM25 Lexical <strong id="wBm25Val">0.16 (16%)</strong></span>
               <input id="wBm25" type="range" min="0" max="1" step="0.02" value="0.16" />
             </div>
             <div class="slider-row">
-              <span>Experience Fit <strong id="wExpVal">0.12</strong></span>
+              <span>Experience Fit <strong id="wExpVal">0.12 (12%)</strong></span>
               <input id="wExp" type="range" min="0" max="1" step="0.02" value="0.12" />
             </div>
             <div class="slider-row">
-              <span>Education Fit <strong id="wEduVal">0.08</strong></span>
+              <span>Education Fit <strong id="wEduVal">0.08 (8%)</strong></span>
               <input id="wEdu" type="range" min="0" max="1" step="0.02" value="0.08" />
             </div>
           </div>
 
           <div class="field">
             <label for="topKInput">Top K Candidates</label>
-            <input id="topKInput" type="number" min="3" max="50" value="10" />
+            <input id="topKInput" type="number" min="1" max="50" value="10" />
           </div>
 
-          <button id="runRankBtn" class="btn-primary">Rank Candidates</button>
+          <button id="runRankBtn" class="btn-ice" type="button">Rank Candidates</button>
         </aside>
 
-        <!-- Right results panel -->
         <div class="results-column">
-          <div class="card job-summary-card" id="jobSummaryCard">
+          <div class="glass-card job-summary-card" id="jobSummaryCard">
             <div class="empty-state">Select a job or paste a custom description to inspect requirements.</div>
           </div>
-
           <div id="rankedList" class="ranked-list"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: IR EVALUATION LAB -->
-    <section id="tab-evaluation" class="tab-panel">
-      <div class="eval-grid">
-        <div class="card">
-          <div class="card-header-row">
-            <div>
-              <h2>Information Retrieval Benchmark &amp; Ablation Study</h2>
-              <p class="muted">Evaluated across all benchmark jobs using graded ground-truth relevance (0&ndash;3) and Leave-One-Job-Out Cross-Validation for Learned LTR.</p>
-            </div>
-            <button id="refreshEvalBtn" class="btn-secondary">Re-run Benchmark</button>
-          </div>
-          <div id="evalTableWrap" class="table-wrap"></div>
-        </div>
-
-        <div class="eval-charts-row">
-          <div class="card">
-            <h3>NDCG@5 &amp; MAP Comparison</h3>
-            <div id="evalChartSvg" class="svg-chart-box"></div>
-          </div>
-          <div class="card">
-            <h3>Learned LTR Signal Weights</h3>
-            <p class="muted">Constrained non-negative weights learned via SLSQP optimization.</p>
-            <div id="learnedWeightsChart" class="svg-chart-box"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: CANDIDATE POOL & UPLOAD -->
-    <section id="tab-corpus" class="tab-panel">
+    <!-- HR TAB 4: JOBS MANAGER & CANDIDATE POOL -->
+    <section id="hr-jobs" class="htab-panel">
       <div class="corpus-grid">
-        <div class="card">
-          <h2>Add Resume to Candidate Pool</h2>
-          <p class="muted">Upload a <code>.txt</code>, <code>.md</code>, <code>.docx</code>, or <code>.pdf</code> resume (or paste text). The NLP pipeline extracts skills, experience, and education and immediately re-indexes the corpus.</p>
-
-          <form id="uploadForm" class="stack-form">
-            <div class="field">
-              <label for="uploadName">Candidate Name (optional)</label>
-              <input id="uploadName" type="text" placeholder="Auto-detected from filename if blank" />
-            </div>
-            <div class="field">
-              <label for="uploadRole">Current Role</label>
-              <input id="uploadRole" type="text" value="Candidate" />
-            </div>
-            <div class="field">
-              <label for="uploadFile">Resume File (.pdf, .docx, .txt, .md)</label>
-              <input id="uploadFile" type="file" accept=".pdf,.docx,.txt,.md" required />
-            </div>
-            <button type="submit" class="btn-primary">Upload &amp; Re-Index</button>
-          </form>
-
-          <div class="divider"><span>or paste resume text</span></div>
-
-          <form id="pasteForm" class="stack-form">
-            <div class="row-2">
+        <div class="stack-list">
+          <div class="glass-card">
+            <h2>Post a New Job Role</h2>
+            <p class="muted">Published roles immediately appear in HR Rank Studio and Candidate's Best Job Finder.</p>
+            <form id="createJobForm" class="stack-form">
               <div class="field">
-                <label for="pasteName">Candidate Name</label>
-                <input id="pasteName" type="text" placeholder="e.g. Elena Rostova" required />
+                <label for="newJobTitle">Job Title</label>
+                <input id="newJobTitle" type="text" placeholder="e.g. Senior LLM Engineer" required />
+              </div>
+              <div class="row-2">
+                <div class="field">
+                  <label for="newJobDept">Department</label>
+                  <input id="newJobDept" type="text" value="Applied AI" />
+                </div>
+                <div class="field">
+                  <label for="newJobLoc">Location</label>
+                  <input id="newJobLoc" type="text" value="Remote / Hybrid" />
+                </div>
+              </div>
+              <div class="row-2">
+                <div class="field">
+                  <label for="newJobExp">Min Years Exp</label>
+                  <input id="newJobExp" type="number" min="0" max="20" step="0.5" value="3" />
+                </div>
+                <div class="field">
+                  <label for="newJobEdu">Min Education</label>
+                  <select id="newJobEdu">
+                    <option value="bachelors" selected>Bachelors</option>
+                    <option value="masters">Masters</option>
+                    <option value="phd">PhD</option>
+                  </select>
+                </div>
               </div>
               <div class="field">
-                <label for="pasteRole">Current Role</label>
-                <input id="pasteRole" type="text" placeholder="e.g. ML Engineer" required />
+                <label for="newJobReqSkills">Required Skills (comma separated)</label>
+                <input id="newJobReqSkills" type="text" placeholder="python, llm, pytorch, fastapi, docker" />
               </div>
-            </div>
-            <div class="field">
-              <label for="pasteText">Resume Content</label>
-              <textarea id="pasteText" rows="6" placeholder="Paste full resume text..." required></textarea>
-            </div>
-            <button type="submit" class="btn-secondary">Add Text Resume</button>
-          </form>
-          <div id="uploadStatus" class="status-msg"></div>
+              <div class="field">
+                <label for="newJobDesc">Job Description</label>
+                <textarea id="newJobDesc" rows="4" placeholder="Describe responsibilities and stack..." required></textarea>
+              </div>
+              <button class="btn-ice" type="submit">Publish Job Posting</button>
+              <div id="createJobStatus" class="status-msg"></div>
+            </form>
+          </div>
+
+          <div class="glass-card">
+            <h2>Upload Resume to Talent Pool</h2>
+            <form id="uploadForm" class="stack-form">
+              <div class="field">
+                <label for="uploadName">Candidate Name (optional)</label>
+                <input id="uploadName" type="text" placeholder="Auto-detected from filename" />
+              </div>
+              <div class="field">
+                <label for="uploadRole">Current Role</label>
+                <input id="uploadRole" type="text" value="Candidate" />
+              </div>
+              <div class="field">
+                <label for="uploadFile">Resume File (.pdf, .docx, .txt, .md)</label>
+                <input id="uploadFile" type="file" accept=".pdf,.docx,.txt,.md" required />
+              </div>
+              <button type="submit" class="btn-glass">Upload &amp; Re-Index</button>
+            </form>
+            <div class="divider"><span>or paste resume text</span></div>
+            <form id="pasteForm" class="stack-form">
+              <div class="row-2">
+                <div class="field">
+                  <label for="pasteName">Candidate Name</label>
+                  <input id="pasteName" type="text" placeholder="Elena Rostova" required />
+                </div>
+                <div class="field">
+                  <label for="pasteRole">Current Role</label>
+                  <input id="pasteRole" type="text" placeholder="ML Engineer" required />
+                </div>
+              </div>
+              <div class="field">
+                <label for="pasteText">Resume Content</label>
+                <textarea id="pasteText" rows="4" placeholder="Paste full resume text..." required></textarea>
+              </div>
+              <button type="submit" class="btn-glass">Add Text Resume</button>
+            </form>
+            <div id="uploadStatus" class="status-msg"></div>
+          </div>
         </div>
 
-        <div class="card">
+        <div class="glass-card">
           <div class="card-header-row">
             <h2>Indexed Candidate Pool (<span id="poolCount">0</span>)</h2>
             <input id="poolSearch" type="search" class="search-input" placeholder="Filter by name, role, or skill..." />
@@ -195,7 +688,48 @@
         </div>
       </div>
     </section>
+
+    <!-- HR TAB 5: IR EVALUATION LAB -->
+    <section id="hr-eval" class="htab-panel">
+      <div class="eval-grid">
+        <div class="glass-card">
+          <div class="card-header-row">
+            <div>
+              <h2>Information Retrieval Benchmark &amp; Ablation Study</h2>
+              <p class="muted">Evaluated across benchmark jobs using graded relevance (0&ndash;3) and Leave-One-Job-Out CV for Pairwise Learned LTR.</p>
+            </div>
+            <button id="refreshEvalBtn" class="btn-glass btn-sm" type="button">Re-run Benchmark</button>
+          </div>
+          <div id="evalTableWrap" class="table-wrap"></div>
+        </div>
+        <div class="eval-charts-row">
+          <div class="glass-card">
+            <h3>NDCG@5 &amp; MAP Comparison</h3>
+            <div id="evalChartSvg" class="svg-chart-box"></div>
+          </div>
+          <div class="glass-card">
+            <h3>Learned LTR Signal Weights</h3>
+            <p class="muted">Constrained non-negative weights learned via pairwise logistic LTR optimization.</p>
+            <div id="learnedWeightsChart" class="svg-chart-box"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- RESUME DETAIL MODAL -->
+  <div id="resumeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="card-header-row">
+        <h3 id="modalTitle">Candidate Resume</h3>
+        <button class="btn-glass btn-xs" id="modalCloseBtn" type="button">Close</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="app.js"></script>
 </body>
