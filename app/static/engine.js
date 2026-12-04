@@ -919,7 +919,16 @@ export class ClientRankingEngine {
       return out;
     });
 
-    results.sort((a, b) => b.raw_score - a.raw_score || b.features.skill_score - a.features.skill_score);
+    const sortBy = payload.sort_by || "raw_score";
+    const keyMap = {
+      raw_score: (x) => x.raw_score,
+      overall: (x) => x.raw_score,
+      skill_score: (x) => x.features.skill_score,
+      experience_score: (x) => x.features.experience_score,
+      education_score: (x) => x.features.education_score,
+    };
+    const keyFn = keyMap[sortBy] || keyMap.raw_score;
+    results.sort((a, b) => keyFn(b) - keyFn(a) || b.features.skill_score - a.features.skill_score);
     const topK = payload.top_k && payload.top_k > 0 ? results.slice(0, payload.top_k) : results;
     topK.forEach((item, i) => {
       item.rank = i + 1;
@@ -928,6 +937,7 @@ export class ClientRankingEngine {
     return {
       job,
       mode,
+      sort_by: sortBy,
       weights_used: w,
       total_resumes_evaluated: this.resumes.length,
       results: topK,

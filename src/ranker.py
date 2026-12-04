@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import copy
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Sequence
 
 import numpy as np
 from scipy.optimize import minimize
 
+from app.dsa.heap import MinHeap
+from app.dsa.merge_sort import sort_candidates
 from src.preprocessing import EDUCATION_LEVELS, ParsedProfile, parse_document
 from src.skill_taxonomy import compute_skill_alignment, normalize_skills
 from src.vectorizer import BM25Scorer, TfidfLsaVectorizer
@@ -225,8 +228,9 @@ class IntelligentResumeRanker:
         weights: RankingWeights | None = None,
         mode: str = "hybrid",
         top_k: int | None = None,
+        sort_by: str = "raw_score",
     ) -> list[dict[str, Any]]:
-        """Rank indexed resumes for a job using the selected strategy."""
+        """Rank indexed resumes for a job using MinHeap Top-K and manual Merge Sort."""
         w = (weights or RankingWeights()).as_dict()
         pairs = self.compute_pair_features(job)
 
@@ -246,13 +250,34 @@ class IntelligentResumeRanker:
             item["raw_score"] = round(float(score), 4)
             item["match_percentage"] = round(float(score) * 100.0, 1)
 
-        pairs.sort(key=lambda x: (x["raw_score"], x["features"]["skill_score"]), reverse=True)
-        for rank_idx, item in enumerate(pairs, start=1):
-            item["rank"] = rank_idx
+        t0 = time.perf_counter()
+        if sort_by in ("raw_score", "overall") and top_k is not None and 0 < top_k < len(pairs):
+            # O(n log k) Top-K selection via manual Min Heap
+            ordered, ops, _ = MinHeap.top_k_largest(
+                pairs,
+                k=top_k,
+                key_fn=lambda x: (x["raw_score"], x["features"]["skill_score"]),
+            )
+            method_used = "min_heap_top_k"
+        else:
+            # Stable O(n log n) manual Merge Sort across chosen criterion
+            ordered, sort_stats = sort_candidates(pairs, sort_by=sort_by, reverse=True)
+            ops = sort_stats["comparisons"] + sort_stats["writes"]
+            method_used = "manual_merge_sort"
+            if top_k is not None and top_k > 0:
+                ordered = ordered[:top_k]
 
-        if top_k is not None and top_k > 0:
-            return pairs[:top_k]
-        return pairs
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+        for rank_idx, item in enumerate(ordered, start=1):
+            item["rank"] = rank_idx
+            item["dsa_selection"] = {
+                "method": method_used,
+                "sort_by": sort_by,
+                "operations": ops,
+                "time_ms": elapsed_ms,
+            }
+
+        return ordered
 
     def fit_ltr_weights(
         self,

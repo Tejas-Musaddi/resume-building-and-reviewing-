@@ -13,8 +13,20 @@ A dual-portal Data Science & Recruiting platform (**Candidate Portal** + **HR / 
 - **HR / Company Portal**:
   - **Candidate Requests Inbox**: Incoming applications automatically scored with Hybrid NLP, with 1-click **Shortlist / Interview / Reject** and recruiter feedback notes.
   - **Shortlisted Candidates Pipeline**: Finalist filtering, side-by-side candidate comparison, and CSV export.
-  - **AI Rank & Match Studio**: Interactive weight tuning, Learned LTR mode, custom JD testing, and full resume inspection.
-  - **Jobs & Talent Pool Manager + IR Evaluation Lab**: Publish new roles, upload resumes, and inspect Precision@K, Recall@K, MAP, MRR, and NDCG@K ablation metrics.
+  - **AI Rank & Match Studio**: Interactive weight tuning, Learned LTR mode, Min Heap Top-K selection, manual Merge Sort criteria, Graph transferable skill hints, and full resume inspection ($O(1)$ Hash Table lookup).
+  - **Jobs & Talent Pool Manager + IR Evaluation Lab**: Publish new roles, enqueue resumes through a duplicate-guarded FIFO Queue, and inspect Precision@K, Recall@K, MAP, MRR, and NDCG@K ablation metrics.
+  - **DSA Performance Lab**: Interactive visualizers and live empirical benchmarks for Min Heap, Trie, Skill Graph (BFS/DFS), Custom Hash Table, Manual Merge Sort, and FIFO Queue.
+
+## Data Structures & Algorithms (DSA) Architecture & Complexity
+
+| Data Structure / Algorithm | Module | Application Integration | Time Complexity | Space Complexity |
+|---|---|---|---|---|
+| **Min Heap (Priority Queue)** | `app/dsa/heap.py` | Top-K candidate selection in `/api/rank` | Build `O(n)` / Top-K `O(n log k)` / Push & Pop `O(log k)` | `O(k)` |
+| **Trie (Prefix Tree)** | `app/dsa/trie.py` | Skill autocomplete in Resume Builder & HR Pool Search | Insert `O(L)` / Search `O(L)` / Prefix `O(L + m)` | `O(N · L)` |
+| **Graph (Adjacency List)** | `app/dsa/graph.py` | BFS/DFS exploration & transferable skill recommendations | BFS & DFS `O(V + E)` | `O(V + E)` |
+| **Custom Hash Table** | `app/dsa/hash_table.py` | Separate-chaining candidate & user lookup (`/api/resumes/{id}`) | Avg `O(1)` / Worst `O(n)` | `O(n)` |
+| **Manual Stable Merge Sort** | `app/dsa/merge_sort.py` | Stable sorting by overall, skill, experience, or education score | Best / Avg / Worst `O(n log n)` | `O(n)` |
+| **Linked-List FIFO Queue** | `app/dsa/queue.py` | Duplicate-guarded resume upload & parsing queue | Enqueue `O(1)` / Dequeue `O(1)` | `O(n)` |
 
 ## Project Structure
 
@@ -22,6 +34,14 @@ A dual-portal Data Science & Recruiting platform (**Candidate Portal** + **HR / 
 -Intelligent-Job-Matching-Resume-Ranking-System/
 ├── app/
 │   ├── main.py                      # FastAPI backend API, auth/portal state & static server
+│   ├── dsa/
+│   │   ├── heap.py                  # Manual Min Heap for O(n log k) Top-K selection
+│   │   ├── trie.py                  # SkillTrie for O(L) skill search & prefix autocomplete
+│   │   ├── graph.py                 # Adjacency-list SkillGraph (BFS, DFS & recommendations)
+│   │   ├── hash_table.py            # Separate-chaining HashTable with dynamic 2x resize
+│   │   ├── merge_sort.py            # Manual stable Merge Sort across ranking criteria
+│   │   ├── queue.py                 # Linked-list FIFOQueue & ResumeProcessingQueue
+│   │   └── benchmark.py             # Empirical DSA performance & operation analyzer
 │   └── static/
 │       ├── index.html               # Dual-Portal UI (Landing, Demos, Auth, Candidate, HR)
 │       ├── styles.css               # Obsidian dark-glass & ice-blue styling + print PDF styles
@@ -46,7 +66,8 @@ A dual-portal Data Science & Recruiting platform (**Candidate Portal** + **HR / 
 │   ├── ranker.py                    # Hybrid multi-signal ranker, LTR & Candidate ATS tools
 │   └── evaluation.py                # Precision@K, Recall@K, MRR, MAP & NDCG@K
 ├── tests/
-│   └── test_pipeline.py             # End-to-end unit & API integration tests
+│   ├── test_pipeline.py             # End-to-end unit & API integration tests
+│   └── test_dsa.py                  # Unit & API tests for all custom DSA modules
 ├── scripts/
 │   ├── generate_dataset.py          # Reproducible dataset & sample PDF generator
 │   ├── run_benchmark.py             # CLI evaluation & model comparison script

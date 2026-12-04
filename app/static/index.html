@@ -327,12 +327,15 @@
           </div>
 
           <div class="field">
-            <label for="rbSkillInput">Skills (click suggested tags or add custom)</label>
-            <div class="skill-input-row">
-              <input id="rbSkillInput" type="text" list="taxonomySkillDatalist" placeholder="Type a skill (e.g. PyTorch, Kubernetes) & press Enter" />
-              <button class="btn-glass btn-sm" id="rbAddSkillBtn" type="button">Add</button>
+            <label for="rbSkillInput">Skills (Trie real-time autocomplete or quick-add tags)</label>
+            <div class="autocomplete-wrap">
+              <div class="skill-input-row">
+                <input id="rbSkillInput" type="text" autocomplete="off" placeholder="Type a prefix (e.g. py, ku, trans) for Trie autocomplete..." />
+                <button class="btn-glass btn-sm" id="rbAddSkillBtn" type="button">Add</button>
+              </div>
+              <div id="rbTrieDropdown" class="trie-dropdown hidden"></div>
             </div>
-            <datalist id="taxonomySkillDatalist"></datalist>
+            <div id="rbTrieMeta" class="muted" style="font-size:0.78rem;margin-top:4px"></div>
             <div id="rbSelectedSkills" class="chips"></div>
             <div class="suggested-skills-box">
               <span class="muted" style="font-size:0.75rem">Quick-add popular skills:</span>
@@ -460,6 +463,7 @@
         <button class="ptab" data-htab="hr-studio" type="button">AI Rank Studio</button>
         <button class="ptab" data-htab="hr-jobs" type="button">Jobs &amp; Talent Pool</button>
         <button class="ptab" data-htab="hr-eval" type="button">IR Evaluation Lab</button>
+        <button class="ptab" data-htab="hr-dsa" type="button">DSA Performance Lab</button>
       </div>
     </div>
 
@@ -574,9 +578,26 @@
             </div>
           </div>
 
-          <div class="field">
-            <label for="topKInput">Top K Candidates</label>
-            <input id="topKInput" type="number" min="1" max="50" value="10" />
+          <div class="row-2">
+            <div class="field">
+              <label for="topKInput">Top K (Min Heap)</label>
+              <input id="topKInput" type="number" min="1" max="50" value="10" />
+            </div>
+            <div class="field">
+              <label for="sortBySelect">Sort By (Merge Sort)</label>
+              <select id="sortBySelect">
+                <option value="raw_score">Overall Score</option>
+                <option value="skill_score">Skill Score</option>
+                <option value="experience_score">Experience Score</option>
+                <option value="education_score">Education Score</option>
+              </select>
+            </div>
+          </div>
+          <div class="chips" style="margin-top:0;margin-bottom:14px">
+            <button type="button" class="chip clickable topk-preset-btn" data-k="5">Top 5</button>
+            <button type="button" class="chip clickable topk-preset-btn" data-k="10">Top 10</button>
+            <button type="button" class="chip clickable topk-preset-btn" data-k="20">Top 20</button>
+            <button type="button" class="chip clickable topk-preset-btn" data-k="32">All</button>
           </div>
 
           <button id="runRankBtn" class="btn-ice" type="button">Rank Candidates</button>
@@ -682,8 +703,12 @@
         <div class="glass-card">
           <div class="card-header-row">
             <h2>Indexed Candidate Pool (<span id="poolCount">0</span>)</h2>
-            <input id="poolSearch" type="search" class="search-input" placeholder="Filter by name, role, or skill..." />
+            <div class="autocomplete-wrap" style="flex:1;max-width:320px">
+              <input id="poolSearch" type="search" class="search-input" style="max-width:100%" placeholder="Filter by name, role, or Trie skill prefix..." />
+              <div id="poolTrieDropdown" class="trie-dropdown hidden"></div>
+            </div>
           </div>
+          <div id="poolQueueBanner" class="pool-item" style="margin-bottom:12px"></div>
           <div id="candidatePoolList" class="pool-list"></div>
         </div>
       </div>
@@ -711,6 +736,215 @@
             <h3>Learned LTR Signal Weights</h3>
             <p class="muted">Constrained non-negative weights learned via pairwise logistic LTR optimization.</p>
             <div id="learnedWeightsChart" class="svg-chart-box"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HR TAB 6: DSA PERFORMANCE LAB -->
+    <section id="hr-dsa" class="htab-panel">
+      <!-- Real Empirical Benchmark Suite -->
+      <div class="glass-card" style="margin-bottom:20px">
+        <div class="card-header-row">
+          <div>
+            <span class="portal-badge">Empirical Complexity &amp; Timing Analyzer</span>
+            <h2 style="margin-top:8px">DSA Performance Lab</h2>
+            <p class="muted">Live execution benchmarks comparing custom DSA implementations against alternative approaches on identical datasets.</p>
+          </div>
+          <div class="filter-bar">
+            <select id="dsaBenchScale">
+              <option value="250">N = 250 items</option>
+              <option value="1000" selected>N = 1,000 items</option>
+              <option value="2500">N = 2,500 items</option>
+              <option value="5000">N = 5,000 items</option>
+            </select>
+            <select id="dsaBenchTopK">
+              <option value="5">Top K = 5</option>
+              <option value="10" selected>Top K = 10</option>
+              <option value="20">Top K = 20</option>
+            </select>
+            <button id="dsaBenchRunBtn" class="btn-ice btn-sm" type="button">Run Live Benchmark</button>
+          </div>
+        </div>
+        <div id="dsaBenchTableWrap" class="table-wrap"></div>
+      </div>
+
+      <!-- Interactive DSA Visualizer Tabs -->
+      <div class="glass-card">
+        <div class="portal-subnav" id="dsaLabTabs" style="margin-bottom:18px">
+          <button class="ptab active" data-dtab="dsa-heap" type="button">1. Min Heap Top-K</button>
+          <button class="ptab" data-dtab="dsa-trie" type="button">2. Trie Autocomplete</button>
+          <button class="ptab" data-dtab="dsa-graph" type="button">3. Skill Graph (BFS/DFS)</button>
+          <button class="ptab" data-dtab="dsa-hash" type="button">4. Hash Table Collisions</button>
+          <button class="ptab" data-dtab="dsa-merge" type="button">5. Merge Sort Steps</button>
+          <button class="ptab" data-dtab="dsa-queue" type="button">6. FIFO Processing Queue</button>
+        </div>
+
+        <!-- 1. MIN HEAP -->
+        <div id="dsa-heap" class="dtab-panel active">
+          <div class="finder-toolbar" style="margin-bottom:14px">
+            <div>
+              <h3>Min Heap Top-K Candidate Selection (O(n log k))</h3>
+              <p class="muted">Maintains a bounded Min Heap of size K instead of sorting all N candidates in O(n log n).</p>
+            </div>
+            <div class="filter-bar">
+              <select id="dsaHeapJobSel"></select>
+              <input id="dsaHeapKInput" type="number" min="1" max="32" value="5" style="width:90px" />
+              <button id="dsaHeapRunBtn" class="btn-ice btn-sm" type="button">Run Heap Top-K</button>
+            </div>
+          </div>
+          <div id="dsaHeapMetrics" class="kpi-grid"></div>
+          <div class="two-col-grid">
+            <div class="pool-item">
+              <h4>Binary Min Heap Tree Structure</h4>
+              <div id="dsaHeapSvg" class="svg-chart-box"></div>
+            </div>
+            <div class="pool-item">
+              <h4>Top-K Extracted &amp; Operation Trace</h4>
+              <div id="dsaHeapTrace" class="stack-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. TRIE -->
+        <div id="dsa-trie" class="dtab-panel">
+          <div class="two-col-grid">
+            <div class="pool-item">
+              <h3>Trie Prefix Search &amp; Insertion (O(L))</h3>
+              <p class="muted">Search skills by prefix or insert a new skill node directly into the live SkillTrie.</p>
+              <div class="field">
+                <label for="dsaTriePrefixInput">Search Prefix</label>
+                <input id="dsaTriePrefixInput" type="text" value="py" placeholder="Type prefix e.g. py, da, re, ku..." />
+              </div>
+              <div class="divider"><span>Insert New Skill into Trie</span></div>
+              <div class="row-2">
+                <input id="dsaTrieInsertTerm" type="text" placeholder="e.g. langgraph" />
+                <input id="dsaTrieInsertCat" type="text" value="ml_ai" placeholder="Category" />
+              </div>
+              <button id="dsaTrieInsertBtn" class="btn-glass btn-sm" type="button" style="margin-top:10px">Insert Skill (O(L))</button>
+              <div id="dsaTrieStats" class="status-msg"></div>
+            </div>
+            <div class="pool-item">
+              <h4>Prefix Traversal Matches &amp; Subtree Nodes</h4>
+              <div id="dsaTrieOutput"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. SKILL GRAPH -->
+        <div id="dsa-graph" class="dtab-panel">
+          <div class="finder-toolbar" style="margin-bottom:14px">
+            <div>
+              <h3>Skill Relationship Graph &mdash; BFS &amp; DFS (O(V + E))</h3>
+              <p class="muted">Adjacency-list graph linking related skills for exploration and transferable skill recommendations.</p>
+            </div>
+            <div class="filter-bar">
+              <select id="dsaGraphSkillSel"></select>
+              <select id="dsaGraphMethodSel">
+                <option value="bfs">BFS (Shortest Hops)</option>
+                <option value="dfs">DFS (Deep Exploration)</option>
+              </select>
+              <select id="dsaGraphDepthSel">
+                <option value="1">Depth 1</option>
+                <option value="2" selected>Depth 2</option>
+              </select>
+              <button id="dsaGraphRunBtn" class="btn-ice btn-sm" type="button">Traverse Graph</button>
+            </div>
+          </div>
+          <div class="two-col-grid">
+            <div class="pool-item">
+              <h4>Interactive Skill Network</h4>
+              <div id="dsaGraphSvg" class="svg-chart-box"></div>
+            </div>
+            <div class="pool-item">
+              <h4>Traversal Order &amp; Transferable Skill Recommender</h4>
+              <div id="dsaGraphTrace" class="stack-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. HASH TABLE -->
+        <div id="dsa-hash" class="dtab-panel">
+          <div class="finder-toolbar" style="margin-bottom:14px">
+            <div>
+              <h3>Custom Hash Table &mdash; Separate Chaining (O(1) avg / O(n) worst)</h3>
+              <p class="muted">Polynomial rolling hash with linked-list bucket chaining and automatic 2x resizing above 0.75 load factor.</p>
+            </div>
+            <div class="filter-bar">
+              <input id="dsaHashKeyInput" type="text" placeholder="Key e.g. RES-002" value="RES-002" style="width:160px" />
+              <input id="dsaHashValInput" type="text" placeholder="Optional value for insert" style="width:180px" />
+              <button id="dsaHashGetBtn" class="btn-ice btn-sm" type="button">Lookup</button>
+              <button id="dsaHashInsertBtn" class="btn-glass btn-sm" type="button">Insert</button>
+              <button id="dsaHashDeleteBtn" class="btn-glass btn-sm" type="button">Delete</button>
+              <button id="dsaHashResetBtn" class="btn-glass btn-sm" type="button">Reset</button>
+            </div>
+          </div>
+          <div id="dsaHashStats" class="kpi-grid"></div>
+          <div id="dsaHashOpResult" class="status-msg" style="margin-bottom:12px"></div>
+          <div id="dsaHashBuckets" class="hash-buckets-grid"></div>
+        </div>
+
+        <!-- 5. MERGE SORT -->
+        <div id="dsa-merge" class="dtab-panel">
+          <div class="finder-toolbar" style="margin-bottom:14px">
+            <div>
+              <h3>Manual Stable Merge Sort &mdash; Step-by-Step (O(n log n))</h3>
+              <p class="muted">Divide-and-conquer stable sort across candidate evaluation criteria, compared against Python Timsort.</p>
+            </div>
+            <div class="filter-bar">
+              <select id="dsaMergeJobSel"></select>
+              <select id="dsaMergeSortBy">
+                <option value="raw_score">Overall Score</option>
+                <option value="skill_score">Skill Score</option>
+                <option value="experience_score">Experience Score</option>
+                <option value="education_score">Education Score</option>
+              </select>
+              <button id="dsaMergeRunBtn" class="btn-ice btn-sm" type="button">Run Merge Sort</button>
+            </div>
+          </div>
+          <div id="dsaMergeMetrics" class="kpi-grid"></div>
+          <div class="pool-item">
+            <div class="card-header-row">
+              <strong id="dsaMergeStepTitle">Step 1</strong>
+              <div class="filter-bar">
+                <button id="dsaMergePrevBtn" class="btn-glass btn-xs" type="button">&larr; Prev Step</button>
+                <button id="dsaMergePlayBtn" class="btn-ice btn-xs" type="button">Play Animation</button>
+                <button id="dsaMergeNextBtn" class="btn-glass btn-xs" type="button">Next Step &rarr;</button>
+              </div>
+            </div>
+            <div id="dsaMergeBars" class="merge-bars-wrap"></div>
+          </div>
+        </div>
+
+        <!-- 6. FIFO QUEUE -->
+        <div id="dsa-queue" class="dtab-panel">
+          <div class="two-col-grid">
+            <div class="pool-item">
+              <h3>FIFO Resume Processing Queue (O(1) Enqueue / Dequeue)</h3>
+              <p class="muted">Linked-list FIFO queue preventing duplicate submissions and processing uploaded resumes in submission order.</p>
+              <div class="field">
+                <label for="dsaQName">Candidate Name</label>
+                <input id="dsaQName" type="text" value="Riya Demo Queue" />
+              </div>
+              <div class="field">
+                <label for="dsaQFile">Filename (used with content hash for duplicate check)</label>
+                <input id="dsaQFile" type="text" value="riya_resume.txt" />
+              </div>
+              <div class="field">
+                <label for="dsaQText">Resume Text</label>
+                <textarea id="dsaQText" rows="3">4 years experience in Python, FastAPI, PostgreSQL, Docker, Kubernetes, and Machine Learning.</textarea>
+              </div>
+              <div class="card-btn-row">
+                <button id="dsaQEnqueueBtn" class="btn-ice btn-sm" type="button">Enqueue (O(1))</button>
+                <button id="dsaQProcessNextBtn" class="btn-glass btn-sm" type="button">Process Next (Dequeue O(1))</button>
+                <button id="dsaQProcessAllBtn" class="btn-glass btn-sm" type="button">Process All</button>
+              </div>
+              <div id="dsaQMsg" class="status-msg"></div>
+            </div>
+            <div class="pool-item">
+              <h4>Live Queue Chain &amp; Processing Log</h4>
+              <div id="dsaQueueView"></div>
+            </div>
           </div>
         </div>
       </div>

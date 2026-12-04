@@ -162,8 +162,9 @@ function populateJobSelects() {
     .map((j) => `<option value="${esc(j.id)}">${esc(j.id)}: ${esc(j.title)} (${esc(j.min_experience)}+ yrs)</option>`)
     .join("");
 
-  ["jobSelect", "rtJobSelect"].forEach((id) => {
+  ["jobSelect", "rtJobSelect", "dsaHeapJobSel", "dsaMergeJobSel"].forEach((id) => {
     const el = $(id);
+    if (!el) return;
     const prev = el.value;
     el.innerHTML = optionsHtml;
     if (prev && state.jobs.some((j) => j.id === prev)) el.value = prev;
@@ -181,9 +182,15 @@ function populateJobSelects() {
 }
 
 function populateSkillSuggestions() {
-  $("taxonomySkillDatalist").innerHTML = state.taxonomySkills
-    .map((s) => `<option value="${esc(s)}"></option>`)
-    .join("");
+  const graphSel = $("dsaGraphSkillSel");
+  if (graphSel && state.taxonomySkills.length) {
+    const prev = graphSel.value || "python";
+    graphSel.innerHTML = [...state.taxonomySkills]
+      .sort()
+      .map((s) => `<option value="${esc(s)}">${esc(s)}</option>`)
+      .join("");
+    if (state.taxonomySkills.includes(prev)) graphSel.value = prev;
+  }
 
   const popular = [
     "python", "sql", "machine learning", "pytorch", "transformers", "llm",
@@ -1013,6 +1020,37 @@ function initBuilderForm() {
     const val = $("rbSkillInput").value.trim();
     if (val) addBuilderSkill(val);
     $("rbSkillInput").value = "";
+    $("rbTrieDropdown").classList.add("hidden");
+  });
+
+  $("rbSkillInput").addEventListener("input", async () => {
+    const prefix = $("rbSkillInput").value.trim();
+    const dd = $("rbTrieDropdown");
+    const meta = $("rbTrieMeta");
+    if (!prefix) {
+      dd.classList.add("hidden");
+      meta.textContent = "";
+      return;
+    }
+    const res = await queryTrieAutocomplete(prefix, 8);
+    meta.textContent = `Trie lookup: ${res.matches.length} suggestions in ${res.operations} char steps (O(L + m))`;
+    if (!res.matches.length) {
+      dd.classList.add("hidden");
+      return;
+    }
+    dd.innerHTML = res.matches
+      .map(
+        (m) => `<button type="button" class="trie-item" data-pick="${esc(m.skill)}"><span>${esc(m.skill)}</span><span class="muted">${esc(m.category)}</span></button>`
+      )
+      .join("");
+    dd.classList.remove("hidden");
+    dd.querySelectorAll("[data-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        addBuilderSkill(btn.dataset.pick);
+        $("rbSkillInput").value = "";
+        dd.classList.add("hidden");
+      });
+    });
   });
 
   $("rbSkillInput").addEventListener("keydown", (e) => {
@@ -1021,6 +1059,7 @@ function initBuilderForm() {
       const val = $("rbSkillInput").value.trim();
       if (val) addBuilderSkill(val);
       $("rbSkillInput").value = "";
+      $("rbTrieDropdown").classList.add("hidden");
     }
   });
 }
@@ -1378,6 +1417,13 @@ function renderResumeTesterResult(r) {
         ${(sa.partial_required || []).map((s) => `<span class="chip partial">~${esc(s)}</span>`).join("")}
         ${(sa.missing_required || []).map((s) => `<span class="chip miss">-${esc(s)}</span>`).join("")}
       </div>
+      ${
+        (r.transferable_skills || []).length
+          ? `<div style="margin-top:12px;font-size:0.86rem;color:var(--ice-bright)"><strong>Graph Transferable Skills:</strong> ${r.transferable_skills
+              .map((t) => `${esc(t.candidate_has)} &rarr; ${esc(t.missing_skill)} (${t.hops} hop, ${(t.transfer_score * 100).toFixed(0)}%)`)
+              .join(" &middot; ")}</div>`
+          : ""
+      }
     </div>
 
     <div class="glass-card">
@@ -1464,6 +1510,14 @@ async function runBestJobFinder() {
             ${(sa.partial_required || []).map((s) => `<span class="chip partial">~${esc(s)}</span>`).join("")}
             ${(sa.missing_required || []).map((s) => `<span class="chip miss">-${esc(s)}</span>`).join("")}
           </div>
+          ${
+            (item.transferable_skills || []).length
+              ? `<div style="margin-top:8px;font-size:0.82rem;color:var(--ice-bright)"><strong>Graph Transferable:</strong> ${item.transferable_skills
+                  .slice(0, 3)
+                  .map((t) => `${esc(t.candidate_has)} &rarr; ${esc(t.missing_skill)} (${t.hops} hop)`)
+                  .join(" &middot; ")}</div>`
+              : ""
+          }
           <div class="hr-action-row">
             <input type="text" class="hr-note-input apply-note-input" data-job-id="${esc(j.id)}" placeholder="Optional cover note for HR..." ${alreadyApplied ? "disabled" : ""} />
             <button type="button" class="${alreadyApplied ? "btn-glass" : "btn-ice"} btn-sm apply-job-btn" data-job-id="${esc(j.id)}" ${alreadyApplied ? "disabled" : ""}>
@@ -1577,7 +1631,9 @@ function switchHrTab(tabId) {
   if (tabId === "hr-requests") renderHrRequests();
   if (tabId === "hr-shortlist") renderHrShortlist();
   if (tabId === "hr-studio") runRanking();
+  if (tabId === "hr-jobs") renderPoolQueueBanner();
   if (tabId === "hr-eval") loadEvaluation();
+  if (tabId === "hr-dsa") loadDsaLab();
 }
 
 async function refreshHrWorkspace() {
@@ -1845,10 +1901,12 @@ async function runRanking() {
   if (!state.jobs.length) return;
   const customDesc = $("customDesc").value.trim();
   const mode = $("modeSelect").value;
+  const sortBy = $("sortBySelect") ? $("sortBySelect").value : "raw_score";
   const topK = Math.max(1, Number($("topKInput").value) || 10);
 
   const payload = {
     mode,
+    sort_by: sortBy,
     top_k: topK,
     weights: {
       skill_score: Number($("wSkill").value),
@@ -1886,17 +1944,20 @@ async function runRanking() {
     data = state.clientEngine.rank(payload);
   }
 
-  renderJobSummary(data.job);
+  renderJobSummary(data.job, data.dsa_meta);
   renderRankedResults(data.results, data.job);
 }
 
-function renderJobSummary(job) {
+function renderJobSummary(job, dsaMeta = null) {
   const reqChips = (job.required_skills || []).map((s) => `<span class="chip req">${esc(s)}</span>`).join("");
   const prefChips = (job.preferred_skills || []).map((s) => `<span class="chip">${esc(s)}</span>`).join("");
+  const dsaBadge = dsaMeta && dsaMeta.method
+    ? `<span class="pill">DSA: ${esc(dsaMeta.method === "min_heap_top_k" ? "Min Heap Top-K O(n log k)" : "Manual Merge Sort O(n log n)")} &middot; ${esc(dsaMeta.operations)} ops &middot; ${esc(dsaMeta.time_ms)} ms</span>`
+    : "";
   $("jobSummaryCard").innerHTML = `
     <div class="card-header-row" style="margin-bottom:6px">
       <h3>${esc(job.title)}</h3>
-      <span class="pill">${esc(job.min_experience)}+ yrs &middot; ${esc(job.education_required)}</span>
+      <div class="chips" style="margin:0">${dsaBadge}<span class="pill">${esc(job.min_experience)}+ yrs &middot; ${esc(job.education_required)}</span></div>
     </div>
     <p class="muted" style="margin:0 0 8px">${esc(job.description)}</p>
     <div style="font-size:0.78rem;color:var(--muted)">Required Skills:</div>
@@ -1953,6 +2014,14 @@ function renderRankedResults(results, job) {
             ${(sa.partial_required || []).map((s) => `<span class="chip partial">~${esc(s)}</span>`).join("")}
             ${(sa.missing_required || []).map((s) => `<span class="chip miss">-${esc(s)}</span>`).join("")}
           </div>
+          ${
+            (item.transferable_skills || []).length
+              ? `<div style="margin-top:8px;font-size:0.82rem;color:var(--ice-bright)"><strong>Graph Transferable:</strong> ${item.transferable_skills
+                  .slice(0, 3)
+                  .map((t) => `${esc(t.candidate_has)} &rarr; ${esc(t.missing_skill)} (${t.hops} hop)`)
+                  .join(" &middot; ")}</div>`
+              : ""
+          }
           <div class="hr-action-row">
             <button type="button" class="btn-glass btn-xs inspect-resume-btn" data-resume-id="${esc(item.resume_id)}">Inspect Full Resume</button>
             ${canShortlist ? `<button type="button" class="btn-ice btn-xs studio-shortlist-btn" data-job-id="${esc(job.id)}" data-resume-id="${esc(item.resume_id)}">Shortlist for ${esc(job.id)}</button>` : ""}
@@ -1993,16 +2062,54 @@ async function shortlistFromRanker(jobId, resumeId) {
   showToast("Candidate added to Shortlisted pipeline!");
 }
 
-function openResumeModal(resumeId) {
-  const r = state.resumes.find((x) => x.id === resumeId);
+async function openResumeModal(resumeId) {
+  let r = null;
+  let lookupNote = "";
+  if (state.backendOnline) {
+    try {
+      const res = await fetch(`/api/resumes/${encodeURIComponent(resumeId)}`);
+      if (res.ok) {
+        const d = await res.json();
+        r = d.resume;
+        lookupNote = ` · HashTable O(1) lookup (${d.lookup_operations} ops)`;
+      }
+    } catch {
+      // fallback below
+    }
+  }
+  if (!r) r = state.resumes.find((x) => x.id === resumeId);
   if (!r) return;
   $("modalTitle").textContent = `${r.name} (${r.id})`;
   $("modalBody").innerHTML = `
-    <p class="muted">${esc(r.current_role)} &middot; ${esc(r.years_experience)} yrs &middot; ${esc(r.education)}</p>
+    <p class="muted">${esc(r.current_role)} &middot; ${esc(r.years_experience)} yrs &middot; ${esc(r.education)}${esc(lookupNote)}</p>
     <div class="chips" style="margin-bottom:12px">${(r.skills || []).map((s) => `<span class="chip match">${esc(s)}</span>`).join("")}</div>
     <pre class="modal-pre">${esc(r.text)}</pre>
   `;
   $("resumeModal").classList.remove("hidden");
+}
+
+async function renderPoolQueueBanner() {
+  const banner = $("poolQueueBanner");
+  if (!banner) return;
+  if (!state.backendOnline) {
+    banner.innerHTML = `<strong>FIFO Processing Queue:</strong> <span class="muted">Active in FastAPI backend mode.</span>`;
+    return;
+  }
+  try {
+    const q = await fetch("/api/dsa/queue").then((r) => r.json());
+    banner.innerHTML = `
+      <div class="card-header-row" style="margin:0">
+        <div><strong>FIFO Resume Processing Queue</strong> <span class="muted">(Linked-List O(1) Enqueue / Dequeue)</span></div>
+        <div class="chips" style="margin:0">
+          <span class="pill">Pending: ${q.pending_count}</span>
+          <span class="pill">Completed: ${q.completed_count}</span>
+          <span class="pill">Duplicates Blocked: ${q.duplicate_rejections}</span>
+        </div>
+      </div>
+    `;
+  } catch {
+    // ignore
+  }
 }
 
 function renderPool(resumes) {
@@ -2377,5 +2484,449 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.target === $("resumeModal")) $("resumeModal").classList.add("hidden");
   });
 
+  // Rank Studio Top-K Presets & Sort Criterion
+  document.querySelectorAll(".topk-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("topKInput").value = btn.dataset.k;
+      runRanking();
+    });
+  });
+  if ($("sortBySelect")) {
+    $("sortBySelect").addEventListener("change", runRanking);
+  }
+
+  // HR Talent Pool Trie Autocomplete on Search
+  $("poolSearch").addEventListener("input", async () => {
+    const q = $("poolSearch").value.trim();
+    const dd = $("poolTrieDropdown");
+    if (!q || !dd) {
+      if (dd) dd.classList.add("hidden");
+      return;
+    }
+    const res = await queryTrieAutocomplete(q, 6);
+    if (!res.matches.length) {
+      dd.classList.add("hidden");
+      return;
+    }
+    dd.innerHTML = res.matches
+      .map(
+        (m) => `<button type="button" class="trie-item" data-pick="${esc(m.skill)}"><span>Trie skill: <strong>${esc(m.skill)}</strong></span><span class="muted">${esc(m.category)}</span></button>`
+      )
+      .join("");
+    dd.classList.remove("hidden");
+    dd.querySelectorAll("[data-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("poolSearch").value = btn.dataset.pick;
+        dd.classList.add("hidden");
+        $("poolSearch").dispatchEvent(new Event("input"));
+      });
+    });
+  });
+
+  bindDsaLabEvents();
   initRuntime();
 });
+
+// ============================================================================
+// DSA PERFORMANCE LAB & TRIE AUTOCOMPLETE HELPERS
+// ============================================================================
+const dsaState = {
+  activeSubTab: "dsa-heap",
+  mergeData: null,
+  mergeStepIdx: 0,
+  mergeTimer: null,
+};
+
+async function queryTrieAutocomplete(prefix, limit = 8) {
+  const norm = String(prefix || "").trim().toLowerCase();
+  if (!norm) return { prefix: "", matches: [], operations: 0, path: [] };
+  if (state.backendOnline) {
+    const res = await fetch(`/api/dsa/trie/autocomplete?prefix=${encodeURIComponent(norm)}&limit=${limit}`);
+    return res.json();
+  }
+  const matches = state.taxonomySkills
+    .filter((s) => s.toLowerCase().startsWith(norm))
+    .slice(0, limit)
+    .map((s) => ({ skill: s, matched_form: s, category: "taxonomy" }));
+  return { prefix: norm, matches, operations: norm.length + matches.length, path: norm.split("") };
+}
+
+function bindDsaLabEvents() {
+  document.querySelectorAll("#dsaLabTabs .ptab").forEach((btn) => {
+    btn.addEventListener("click", () => switchDsaSubTab(btn.dataset.dtab));
+  });
+  $("dsaBenchRunBtn")?.addEventListener("click", runDsaBenchmark);
+  $("dsaHeapRunBtn")?.addEventListener("click", runHeapVisualizer);
+  $("dsaTriePrefixInput")?.addEventListener("input", runTrieVisualizer);
+  $("dsaTrieInsertBtn")?.addEventListener("click", insertSkillIntoTrie);
+  $("dsaGraphRunBtn")?.addEventListener("click", runGraphVisualizer);
+  $("dsaHashGetBtn")?.addEventListener("click", () => runHashOp("get"));
+  $("dsaHashInsertBtn")?.addEventListener("click", () => runHashOp("insert"));
+  $("dsaHashDeleteBtn")?.addEventListener("click", () => runHashOp("delete"));
+  $("dsaHashResetBtn")?.addEventListener("click", () => runHashOp("reset_demo"));
+  $("dsaMergeRunBtn")?.addEventListener("click", runMergeVisualizer);
+  $("dsaMergePrevBtn")?.addEventListener("click", () => stepMergeViz(-1));
+  $("dsaMergeNextBtn")?.addEventListener("click", () => stepMergeViz(1));
+  $("dsaMergePlayBtn")?.addEventListener("click", toggleMergePlay);
+  $("dsaQEnqueueBtn")?.addEventListener("click", enqueueDemoResume);
+  $("dsaQProcessNextBtn")?.addEventListener("click", () => processQueue("next"));
+  $("dsaQProcessAllBtn")?.addEventListener("click", () => processQueue("all"));
+}
+
+function switchDsaSubTab(tabId) {
+  dsaState.activeSubTab = tabId;
+  document.querySelectorAll("#dsaLabTabs .ptab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.dtab === tabId);
+  });
+  document.querySelectorAll(".dtab-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === tabId);
+  });
+  if (tabId === "dsa-heap") runHeapVisualizer();
+  if (tabId === "dsa-trie") runTrieVisualizer();
+  if (tabId === "dsa-graph") runGraphVisualizer();
+  if (tabId === "dsa-hash") runHashVisualizer();
+  if (tabId === "dsa-merge") runMergeVisualizer();
+  if (tabId === "dsa-queue") runQueueVisualizer();
+}
+
+async function loadDsaLab() {
+  if (!state.backendOnline) {
+    $("dsaBenchTableWrap").innerHTML = `<div class="muted">Live Python DSA Performance Lab endpoints require the FastAPI backend (<code>uvicorn app.main:app</code>).</div>`;
+    return;
+  }
+  await runDsaBenchmark();
+  switchDsaSubTab(dsaState.activeSubTab);
+}
+
+async function runDsaBenchmark() {
+  if (!state.backendOnline) return;
+  const scaleN = Number($("dsaBenchScale").value) || 1000;
+  const topK = Number($("dsaBenchTopK").value) || 10;
+  const data = await fetch(`/api/dsa/benchmark?scale_n=${scaleN}&top_k=${topK}`).then((r) => r.json());
+  const rows = (data.benchmarks || [])
+    .map(
+      (b) => `
+      <tr>
+        <td><strong>${esc(b.name)}</strong></td>
+        <td>${esc(b.dataset_size)}</td>
+        <td>${esc(b.operations)}</td>
+        <td><strong>${b.execution_time_ms.toFixed(4)} ms</strong></td>
+        <td><code>${esc(b.complexity)}</code></td>
+        <td>${esc(b.alternative)}</td>
+        <td>${b.alternative_time_ms.toFixed(4)} ms</td>
+        <td><code>${esc(b.alternative_complexity)}</code></td>
+      </tr>
+    `
+    )
+    .join("");
+  $("dsaBenchTableWrap").innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th>DSA Module</th><th>Dataset Size</th><th>Operations</th><th>DSA Time</th>
+          <th>DSA Complexity</th><th>Alternative Approach</th><th>Alt Time</th><th>Alt Complexity</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `;
+}
+
+async function runHeapVisualizer() {
+  if (!state.backendOnline) return;
+  const jobId = $("dsaHeapJobSel").value || "JOB-001";
+  const k = Math.max(1, Math.min(32, Number($("dsaHeapKInput").value) || 5));
+  const data = await fetch(`/api/dsa/heap/trace?job_id=${encodeURIComponent(jobId)}&k=${k}`).then((r) => r.json());
+
+  $("dsaHeapMetrics").innerHTML = `
+    <div class="glass-card kpi-card"><span class="muted">Dataset Size (N)</span><strong>${data.dataset_size}</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Heap Operations</span><strong>${data.operations}</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Min Heap Time</span><strong>${data.heap_time_ms.toFixed(4)} ms</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Full Sort Time</span><strong>${data.full_sort_time_ms.toFixed(4)} ms</strong></div>
+  `;
+
+  // Render Binary Heap SVG Tree for up to 15 nodes
+  const nodes = (data.heap_nodes || []).slice(0, 15);
+  const w = 560;
+  const h = 240;
+  let edgesSvg = "";
+  let nodesSvg = "";
+  const coords = nodes.map((_, i) => {
+    const level = Math.floor(Math.log2(i + 1));
+    const idxInLevel = i - (2 ** level - 1);
+    const totalInLevel = 2 ** level;
+    const x = ((idxInLevel + 0.5) / totalInLevel) * (w - 40) + 20;
+    const y = 34 + level * 58;
+    return { x, y };
+  });
+  nodes.forEach((n, i) => {
+    const p = coords[i];
+    const left = 2 * i + 1;
+    const right = 2 * i + 2;
+    if (left < nodes.length) edgesSvg += `<line x1="${p.x}" y1="${p.y}" x2="${coords[left].x}" y2="${coords[left].y}" stroke="rgba(138,180,232,0.45)" stroke-width="1.5" />`;
+    if (right < nodes.length) edgesSvg += `<line x1="${p.x}" y1="${p.y}" x2="${coords[right].x}" y2="${coords[right].y}" stroke="rgba(138,180,232,0.45)" stroke-width="1.5" />`;
+    nodesSvg += `
+      <circle cx="${p.x}" cy="${p.y}" r="20" fill="${i === 0 ? "#1f3a5c" : "#0b1220"}" stroke="${i === 0 ? "#34d399" : "#8ab4e8"}" stroke-width="1.8" />
+      <text x="${p.x}" y="${p.y - 2}" text-anchor="middle" fill="#f1f5fb" font-size="9.5" font-weight="700">${esc(n.score)}%</text>
+      <text x="${p.x}" y="${p.y + 9}" text-anchor="middle" fill="#93a4be" font-size="8">${esc(n.id)}</text>
+    `;
+  });
+  $("dsaHeapSvg").innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}">${edgesSvg}${nodesSvg}</svg>`;
+
+  const traceRows = (data.trace || []).filter((t) => t.action !== "skip").slice(0, 8);
+  $("dsaHeapTrace").innerHTML = `
+    <div class="chips" style="margin-top:0">
+      ${(data.top_k || []).map((x) => `<span class="chip match">#${x.rank} ${esc(x.name)} (${x.match_percentage}%)</span>`).join("")}
+    </div>
+    ${traceRows
+      .map(
+        (t) => `<div class="audit-item">Step ${t.step}: <strong>${esc(t.action)}</strong> &mdash; ${esc(t.candidate)} (${(t.score[0] * 100).toFixed(1)}%)${t.evicted ? `, evicted ${esc(t.evicted)}` : ""}</div>`
+      )
+      .join("")}
+  `;
+}
+
+async function runTrieVisualizer() {
+  if (!state.backendOnline) return;
+  const prefix = $("dsaTriePrefixInput").value.trim();
+  const data = await queryTrieAutocomplete(prefix, 12);
+  $("dsaTrieStats").textContent = `Nodes: ${data.node_count || "-"} | Unique Skills: ${data.unique_skills || "-"} | Ops for "${data.prefix}": ${data.operations}`;
+  $("dsaTrieOutput").innerHTML = `
+    <div class="muted" style="margin-bottom:8px">Traversed path: <code>ROOT ${(data.path || []).map((c) => "&rarr; " + esc(c)).join(" ")}</code></div>
+    <div class="chips">${(data.matches || []).map((m) => `<span class="chip match">${esc(m.skill)} <small style="opacity:0.7">(${esc(m.category)})</small></span>`).join("") || '<span class="muted">No matching skills</span>'}</div>
+    <div class="divider"><span>Subtree Snapshot</span></div>
+    <div class="chips">${(data.subtree || []).slice(0, 12).map((n) => `<span class="chip">${esc(n.prefix)}${n.is_end ? " *" : ""}</span>`).join("")}</div>
+  `;
+}
+
+async function insertSkillIntoTrie() {
+  if (!state.backendOnline) return;
+  const term = $("dsaTrieInsertTerm").value.trim();
+  const cat = $("dsaTrieInsertCat").value.trim() || "custom";
+  if (!term) return;
+  const res = await fetch("/api/dsa/trie/insert", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ term, category: cat }),
+  }).then((r) => r.json());
+  $("dsaTriePrefixInput").value = term.slice(0, Math.min(3, term.length));
+  showToast(res.duplicate ? `"${term}" already in Trie (deduplicated).` : `Inserted "${term}" in ${res.operations} O(L) steps!`);
+  await runTrieVisualizer();
+}
+
+async function runGraphVisualizer() {
+  if (!state.backendOnline) return;
+  const skill = $("dsaGraphSkillSel").value || "python";
+  const method = $("dsaGraphMethodSel").value || "bfs";
+  const depth = Number($("dsaGraphDepthSel").value) || 2;
+  const data = await fetch(`/api/dsa/graph/explore?skill=${encodeURIComponent(skill)}&method=${method}&depth=${depth}`).then((r) => r.json());
+
+  const visited = (data.visited || []).slice(0, 16);
+  const w = 540;
+  const h = 300;
+  const cx = w / 2;
+  const cy = h / 2;
+  const pos = {};
+  visited.forEach((n, idx) => {
+    if (idx === 0) {
+      pos[n.skill] = { x: cx, y: cy };
+    } else {
+      const ring = n.depth === 1 ? 82 : 132;
+      const angle = ((idx - 1) / Math.max(1, visited.length - 1)) * Math.PI * 2;
+      pos[n.skill] = { x: cx + Math.cos(angle) * ring * 1.35, y: cy + Math.sin(angle) * ring };
+    }
+  });
+
+  let edgesSvg = "";
+  (data.subgraph_edges || []).forEach((e) => {
+    const a = pos[e.source];
+    const b = pos[e.target];
+    if (a && b) {
+      edgesSvg += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="rgba(138,180,232,0.38)" stroke-width="1.5" />`;
+    }
+  });
+  let nodesSvg = "";
+  visited.forEach((n, idx) => {
+    const p = pos[n.skill];
+    nodesSvg += `
+      <circle cx="${p.x}" cy="${p.y}" r="${idx === 0 ? 22 : 15}" fill="${idx === 0 ? "#1f3a5c" : "#0b1220"}" stroke="${idx === 0 ? "#34d399" : "#8ab4e8"}" stroke-width="1.8" />
+      <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="#f1f5fb" font-size="9.5" font-weight="650">${esc(n.skill)}</text>
+    `;
+  });
+  $("dsaGraphSvg").innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}">${edgesSvg}${nodesSvg}</svg>`;
+
+  $("dsaGraphTrace").innerHTML = `
+    <div class="audit-item"><strong>${esc(method.toUpperCase())} Operations:</strong> ${data.operations} &middot; Graph Size: ${data.total_nodes} nodes / ${data.total_edges} edges</div>
+    <div class="chips">${visited.map((n, i) => `<span class="chip ${i === 0 ? "match" : ""}">${i + 1}. ${esc(n.skill)} (d=${n.depth})</span>`).join("")}</div>
+  `;
+}
+
+async function runHashVisualizer() {
+  if (!state.backendOnline) return;
+  const data = await fetch("/api/dsa/hash-table").then((r) => r.json());
+  renderHashState(data);
+}
+
+async function runHashOp(action) {
+  if (!state.backendOnline) return;
+  const key = $("dsaHashKeyInput").value.trim();
+  const value = $("dsaHashValInput").value.trim();
+  const res = await fetch("/api/dsa/hash-table/op", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, key, value: value || null }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.detail || "HashTable operation failed");
+    return;
+  }
+  $("dsaHashOpResult").textContent = `HashTable ${action}: ${JSON.stringify(data.result)}`;
+  renderHashState(data);
+}
+
+function renderHashState(data) {
+  const s = data.stats || {};
+  $("dsaHashStats").innerHTML = `
+    <div class="glass-card kpi-card"><span class="muted">Keys Stored</span><strong>${s.size}</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Bucket Capacity</span><strong>${s.capacity}</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Load Factor</span><strong>${s.load_factor}</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Collisions / Resizes</span><strong>${s.collision_count} / ${s.resize_count}</strong></div>
+  `;
+  $("dsaHashBuckets").innerHTML = (data.buckets || [])
+    .filter((b) => b.length > 0)
+    .slice(0, 24)
+    .map(
+      (b) => `
+      <div class="hash-bucket-card ${b.length > 1 ? "collision" : ""}">
+        <strong>Bucket #${b.bucket}</strong> <span class="muted">(${b.length} ${b.length > 1 ? "chained!" : "node"})</span>
+        <div class="chips" style="margin-top:6px">${b.keys.map((k) => `<span class="chip">${esc(k)}</span>`).join(" &rarr; ")}</div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+async function runMergeVisualizer() {
+  if (!state.backendOnline) return;
+  clearInterval(dsaState.mergeTimer);
+  dsaState.mergeTimer = null;
+  $("dsaMergePlayBtn").textContent = "Play Animation";
+
+  const jobId = $("dsaMergeJobSel").value || "JOB-001";
+  const sortBy = $("dsaMergeSortBy").value || "raw_score";
+  const data = await fetch(`/api/dsa/merge-sort/trace?job_id=${encodeURIComponent(jobId)}&sort_by=${sortBy}`).then((r) => r.json());
+  dsaState.mergeData = data;
+  dsaState.mergeStepIdx = 0;
+
+  $("dsaMergeMetrics").innerHTML = `
+    <div class="glass-card kpi-card"><span class="muted">Dataset Size (N)</span><strong>${data.dataset_size}</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Comparisons / Writes</span><strong>${data.comparisons} / ${data.writes}</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Merge Sort Time</span><strong>${data.merge_sort_time_ms.toFixed(4)} ms</strong></div>
+    <div class="glass-card kpi-card"><span class="muted">Python Timsort Time</span><strong>${data.builtin_sort_time_ms.toFixed(4)} ms</strong></div>
+  `;
+  renderMergeStep();
+}
+
+function renderMergeStep() {
+  const data = dsaState.mergeData;
+  if (!data || !data.steps.length) return;
+  const step = data.steps[dsaState.mergeStepIdx];
+  $("dsaMergeStepTitle").textContent = `Merge Step ${dsaState.mergeStepIdx + 1} of ${data.steps.length} (Depth ${step.depth}, Range [${step.range[0]}..${step.range[1]}])`;
+  const maxVal = Math.max(...step.merged_preview.map((x) => x.value), 0.01);
+  $("dsaMergeBars").innerHTML = step.merged_preview
+    .map((item) => {
+      const h = Math.max(18, Math.round((item.value / maxVal) * 165));
+      return `
+        <div class="merge-bar-col">
+          <strong style="font-size:0.78rem">${(item.value * 100).toFixed(0)}%</strong>
+          <div class="merge-bar-fill" style="height:${h}px"></div>
+          <div class="merge-bar-label" title="${esc(item.name)}">${esc(item.name)}</div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function stepMergeViz(delta) {
+  const steps = dsaState.mergeData?.steps || [];
+  if (!steps.length) return;
+  dsaState.mergeStepIdx = Math.max(0, Math.min(steps.length - 1, dsaState.mergeStepIdx + delta));
+  renderMergeStep();
+}
+
+function toggleMergePlay() {
+  if (dsaState.mergeTimer) {
+    clearInterval(dsaState.mergeTimer);
+    dsaState.mergeTimer = null;
+    $("dsaMergePlayBtn").textContent = "Play Animation";
+    return;
+  }
+  $("dsaMergePlayBtn").textContent = "Pause";
+  dsaState.mergeTimer = setInterval(() => {
+    const steps = dsaState.mergeData?.steps || [];
+    if (dsaState.mergeStepIdx >= steps.length - 1) {
+      clearInterval(dsaState.mergeTimer);
+      dsaState.mergeTimer = null;
+      $("dsaMergePlayBtn").textContent = "Play Animation";
+      return;
+    }
+    stepMergeViz(1);
+  }, 500);
+}
+
+async function runQueueVisualizer() {
+  if (!state.backendOnline) return;
+  const snap = await fetch("/api/dsa/queue").then((r) => r.json());
+  renderQueueSnapshot(snap);
+}
+
+async function enqueueDemoResume() {
+  if (!state.backendOnline) return;
+  const res = await fetch("/api/dsa/queue/enqueue", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      candidate_name: $("dsaQName").value,
+      filename: $("dsaQFile").value,
+      text: $("dsaQText").value,
+    }),
+  }).then((r) => r.json());
+  $("dsaQMsg").textContent = res.duplicate
+    ? "Duplicate prevented! Exact filename + content hash already queued or processed."
+    : `Enqueued ${res.item.queue_id} (${res.item.candidate_name}) at tail in O(1).`;
+  renderQueueSnapshot(res.snapshot);
+}
+
+async function processQueue(mode) {
+  if (!state.backendOnline) return;
+  const url = mode === "all" ? "/api/dsa/queue/process-all" : "/api/dsa/queue/process-next";
+  const res = await fetch(url, { method: "POST" }).then((r) => r.json());
+  renderQueueSnapshot(res.snapshot);
+  await refreshData();
+  renderPoolQueueBanner();
+  showToast(mode === "all" ? `Processed ${res.processed_count} queued resumes.` : "Dequeued & processed next resume in FIFO order.");
+}
+
+function renderQueueSnapshot(snap) {
+  const fifo = snap.fifo_order || [];
+  $("dsaQueueView").innerHTML = `
+    <div class="chips" style="margin-top:0;margin-bottom:12px">
+      <span class="pill">Pending: ${snap.pending_count}</span>
+      <span class="pill">Completed: ${snap.completed_count}</span>
+      <span class="pill">Duplicates Blocked: ${snap.duplicate_rejections}</span>
+      <span class="pill">Queue Ops: ${snap.operations}</span>
+    </div>
+    <div class="queue-chain">
+      ${fifo.length ? fifo.map((id) => `<div class="queue-node-box">${esc(id)} (pending)</div>`).join("<span>&rarr;</span>") : '<span class="muted">Pending FIFO queue is empty.</span>'}
+    </div>
+    <div class="stack-list">
+      ${(snap.items || []).slice(0, 8).map((item) => `
+        <div class="audit-item" style="display:flex;justify-content:space-between;align-items:center">
+          <span><strong>${esc(item.queue_id)}</strong> &middot; ${esc(item.candidate_name)} (${esc(item.filename)})</span>
+          <span class="status-pill status-${item.status === "completed" ? "shortlisted" : item.status === "failed" ? "rejected" : "pending"}">${esc(item.status)}</span>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}

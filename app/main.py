@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,13 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from app.dsa.benchmark import run_dsa_benchmarks
+from app.dsa.graph import SkillGraph
+from app.dsa.hash_table import HashTable
+from app.dsa.heap import MinHeap
+from app.dsa.merge_sort import sort_candidates
+from app.dsa.queue import ResumeProcessingQueue
+from app.dsa.trie import SkillTrie
 from src.document_parser import extract_text_from_bytes
 from src.evaluation import run_ablation_benchmark
 from src.preprocessing import parse_document
@@ -149,6 +157,7 @@ class RankRequest(BaseModel):
     min_experience: Optional[float] = None
     education_required: Optional[str] = None
     mode: str = "hybrid"
+    sort_by: Literal["raw_score", "overall", "skill_score", "experience_score", "education_score"] = "raw_score"
     top_k: int = Field(default=12, ge=1, le=100)
     weights: Optional[WeightConfig] = None
 
@@ -248,6 +257,33 @@ class ShortlistFromRankRequest(BaseModel):
     hr_notes: str = ""
 
 
+class TrieInsertRequest(BaseModel):
+    term: str
+    canonical: Optional[str] = None
+    category: str = "custom"
+
+
+class GraphRecommendRequest(BaseModel):
+    missing_skills: list[str] = Field(default_factory=list)
+    candidate_skills: list[str] = Field(default_factory=list)
+    max_depth: int = Field(default=2, ge=1, le=4)
+
+
+class HashTableOpRequest(BaseModel):
+    action: Literal["insert", "get", "delete", "reset_demo"]
+    key: str = ""
+    value: Optional[str] = None
+
+
+class QueueEnqueueRequest(BaseModel):
+    candidate_name: str
+    current_role: str = "Candidate"
+    filename: str = "queued_resume.txt"
+    text: str
+    years_experience: Optional[float] = None
+    education: Optional[str] = None
+
+
 def _resolve_job_payload(
     jobs: list[dict[str, Any]],
     job_id: Optional[str],
@@ -297,6 +333,12 @@ class AppState:
         self.ranker = IntelligentResumeRanker()
         self.learned_weights = RankingWeights()
         self.benchmark_cache: dict[str, Any] | None = None
+        # DSA structures integrated into app state
+        self.candidate_table = HashTable(initial_capacity=64)
+        self.user_table = HashTable(initial_capacity=16)
+        self.skill_trie = SkillTrie.from_taxonomy(SKILL_TAXONOMY)
+        self.skill_graph = SkillGraph.from_taxonomy(SKILL_TAXONOMY, RELATED_SKILLS)
+        self.resume_queue = ResumeProcessingQueue()
         self.load_or_init()
 
     def _persistence_enabled(self) -> bool:
@@ -306,6 +348,7 @@ class AppState:
         self.jobs = [dict(j) for j in self.base_jobs]
         self.resumes = [dict(r) for r in self.base_resumes]
         self.users = _seed_users()
+        self.resume_queue = ResumeProcessingQueue()
         self.rebuild_index()
         self.applications = _seed_applications(self.jobs, self.resumes, self.ranker)
 
@@ -360,6 +403,7 @@ class AppState:
         self.jobs = [dict(j) for j in self.base_jobs]
         self.resumes = [dict(r) for r in self.base_resumes]
         self.users = _seed_users()
+        self.resume_queue = ResumeProcessingQueue()
         self.rebuild_index()
         self.applications = _seed_applications(self.jobs, self.resumes, self.ranker)
 
@@ -370,6 +414,15 @@ class AppState:
         if benchmark_jobs:
             self.learned_weights = self.ranker.fit_ltr_weights(benchmark_jobs, self.labels)
         self.benchmark_cache = None
+        self._rebuild_hash_tables()
+
+    def _rebuild_hash_tables(self) -> None:
+        self.candidate_table = HashTable(initial_capacity=max(32, len(self.resumes) * 2))
+        for r in self.resumes:
+            self.candidate_table.insert(r["id"], r)
+        self.user_table = HashTable(initial_capacity=16)
+        for u in self.users:
+            self.user_table.insert(f"{u['role']}:{u['email'].lower()}", u)
 
     def next_job_id(self) -> str:
         existing = {j["id"] for j in self.jobs}
@@ -460,10 +513,7 @@ def _public_user(u: dict[str, Any]) -> dict[str, Any]:
 def login_portal(payload: LoginRequest) -> dict[str, Any]:
     email = payload.email.strip().lower()
     pw_hash = _hash_password(payload.password)
-    user = next(
-        (u for u in state.users if u["email"].lower() == email and u["role"] == payload.role),
-        None,
-    )
+    user = state.user_table.get(f"{payload.role}:{email}")
     if not user or user["password_hash"] != pw_hash:
         raise HTTPException(status_code=401, detail="Invalid email, password, or portal role.")
     return {"token": f"tok-{uuid.uuid4().hex[:16]}", "user": _public_user(user)}
@@ -474,7 +524,7 @@ def register_portal(payload: RegisterRequest) -> dict[str, Any]:
     email = payload.email.strip().lower()
     if not payload.name.strip() or not email or len(payload.password) < 4:
         raise HTTPException(status_code=400, detail="Name, valid email, and password (4+ chars) are required.")
-    if any(u["email"].lower() == email and u["role"] == payload.role for u in state.users):
+    if state.user_table.contains(f"{payload.role}:{email}"):
         raise HTTPException(status_code=409, detail="An account with this email already exists in this portal.")
 
     new_user: dict[str, Any] = {
@@ -489,6 +539,7 @@ def register_portal(payload: RegisterRequest) -> dict[str, Any]:
         new_user["company"] = payload.company.strip() or "Partner Company"
 
     state.users.append(new_user)
+    state.user_table.insert(f"{payload.role}:{email}", new_user)
     state.save_state()
     return {"token": f"tok-{uuid.uuid4().hex[:16]}", "user": _public_user(new_user)}
 
@@ -548,6 +599,18 @@ def list_resumes() -> dict[str, Any]:
     return {"resumes": summaries}
 
 
+@app.get("/api/resumes/{resume_id}")
+def get_resume_by_id(resume_id: str) -> dict[str, Any]:
+    """O(1) average lookup via custom HashTable."""
+    resume = state.candidate_table.get(resume_id)
+    if not resume:
+        raise HTTPException(status_code=404, detail=f"Resume '{resume_id}' not found.")
+    return {
+        "resume": resume,
+        "lookup_operations": state.candidate_table.last_operations,
+    }
+
+
 def _register_resume(
     name: str,
     current_role: str,
@@ -584,6 +647,16 @@ def _register_resume(
 def add_resume_text(payload: ResumeTextRequest) -> dict[str, Any]:
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Resume text cannot be empty.")
+    q_res = state.resume_queue.enqueue_resume(
+        candidate_name=payload.name,
+        text=payload.text,
+        current_role=payload.current_role,
+        filename=f"{payload.name.strip().lower().replace(' ', '_') or 'text'}.txt",
+        years_experience=payload.years_experience,
+        education=payload.education,
+    )
+    if not q_res["enqueued"]:
+        raise HTTPException(status_code=409, detail="Duplicate resume already processed or queued.")
     resume = _register_resume(
         name=payload.name,
         current_role=payload.current_role,
@@ -591,7 +664,10 @@ def add_resume_text(payload: ResumeTextRequest) -> dict[str, Any]:
         years_experience=payload.years_experience,
         education=payload.education,
     )
-    return {"resume": resume}
+    queue_item = state.resume_queue.mark_completed_external(
+        q_res["item"]["queue_id"], resume["id"], len(resume["skills"])
+    )
+    return {"resume": resume, "queue_item": queue_item}
 
 
 @app.post("/api/resumes/upload")
@@ -611,8 +687,19 @@ def upload_resume(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     inferred_name = name.strip() or Path(file.filename or "Candidate").stem.replace("_", " ").title()
+    q_res = state.resume_queue.enqueue_resume(
+        candidate_name=inferred_name,
+        text=text,
+        current_role=current_role,
+        filename=file.filename or "upload.txt",
+    )
+    if not q_res["enqueued"]:
+        raise HTTPException(status_code=409, detail="Duplicate resume file already processed or queued.")
     resume = _register_resume(name=inferred_name, current_role=current_role, text=text)
-    return {"resume": resume}
+    queue_item = state.resume_queue.mark_completed_external(
+        q_res["item"]["queue_id"], resume["id"], len(resume["skills"])
+    )
+    return {"resume": resume, "queue_item": queue_item}
 
 
 @app.post("/api/candidate/save-resume")
@@ -653,7 +740,7 @@ def test_candidate_resume(payload: ResumeTestRequest) -> dict[str, Any]:
         payload.education_required,
     )
     weights = state.learned_weights if payload.mode.lower() == "learned" else RankingWeights()
-    return state.ranker.score_resume_against_job(
+    result = state.ranker.score_resume_against_job(
         resume_text=payload.resume_text,
         job=job,
         explicit_skills=payload.skills or None,
@@ -662,6 +749,12 @@ def test_candidate_resume(payload: ResumeTestRequest) -> dict[str, Any]:
         weights=weights,
         candidate_name=payload.candidate_name,
     )
+    result["transferable_skills"] = state.skill_graph.recommend_transferable_skills(
+        result["skill_analysis"].get("missing_required", []),
+        result["skill_analysis"].get("all_candidate_skills", []),
+        max_depth=2,
+    )
+    return result
 
 
 @app.post("/api/candidate/test-resume-file")
@@ -715,6 +808,13 @@ def find_best_jobs(payload: JobFinderRequest) -> dict[str, Any]:
         weights=weights,
         top_k=payload.top_k,
     )
+    for item in ranked_jobs:
+        sa = item.get("skill_analysis", {})
+        item["transferable_skills"] = state.skill_graph.recommend_transferable_skills(
+            sa.get("missing_required", []),
+            sa.get("all_candidate_skills", []),
+            max_depth=2,
+        )
     return {"total_jobs_evaluated": len(state.jobs), "results": ranked_jobs}
 
 
@@ -752,7 +852,7 @@ def submit_application(payload: ApplicationCreateRequest) -> dict[str, Any]:
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{payload.job_id}' not found.")
 
-    resume_obj = next((r for r in state.resumes if payload.resume_id and r["id"] == payload.resume_id), None)
+    resume_obj = state.candidate_table.get(payload.resume_id) if payload.resume_id else None
     resume_text = (payload.resume_text or (resume_obj["text"] if resume_obj else "")).strip()
     if not resume_text:
         raise HTTPException(status_code=400, detail="Provide either a valid resume_id or resume_text.")
@@ -836,7 +936,7 @@ def shortlist_from_ranker(payload: ShortlistFromRankRequest) -> dict[str, Any]:
     job = next((j for j in state.jobs if j["id"] == payload.job_id), None)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{payload.job_id}' not found.")
-    resume = next((r for r in state.resumes if r["id"] == payload.resume_id), None)
+    resume = state.candidate_table.get(payload.resume_id)
     if not resume:
         raise HTTPException(status_code=404, detail=f"Resume '{payload.resume_id}' not found.")
 
@@ -911,15 +1011,30 @@ def rank_candidates(payload: RankRequest) -> dict[str, Any]:
         weights = RankingWeights()
         engine_mode = mode
 
-    ranked = state.ranker.rank(job, weights=weights, mode=engine_mode, top_k=payload.top_k)
+    ranked = state.ranker.rank(
+        job,
+        weights=weights,
+        mode=engine_mode,
+        top_k=payload.top_k,
+        sort_by=payload.sort_by,
+    )
     ground_truth = state.labels.get(job["id"], {})
     for item in ranked:
         if item["resume_id"] in ground_truth:
             item["ground_truth_relevance"] = ground_truth[item["resume_id"]]
+        sa = item.get("skill_analysis", {})
+        item["transferable_skills"] = state.skill_graph.recommend_transferable_skills(
+            sa.get("missing_required", []),
+            sa.get("all_candidate_skills", []),
+            max_depth=2,
+        )
 
+    dsa_meta = ranked[0].get("dsa_selection", {}) if ranked else {}
     return {
         "job": job,
         "mode": mode,
+        "sort_by": payload.sort_by,
+        "dsa_meta": dsa_meta,
         "weights_used": weights.as_dict(),
         "total_resumes_evaluated": len(state.resumes),
         "results": ranked,
@@ -933,3 +1048,260 @@ def evaluate_models() -> dict[str, Any]:
         benchmark_resumes = [r for r in state.resumes if not r["id"].startswith("RES-U")]
         state.benchmark_cache = run_ablation_benchmark(benchmark_resumes, benchmark_jobs, state.labels)
     return state.benchmark_cache
+
+
+# ============================================================================
+# DSA PERFORMANCE LAB ENDPOINTS
+# ============================================================================
+@app.get("/api/dsa/trie/autocomplete")
+def dsa_trie_autocomplete(
+    prefix: str = Query(default=""),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    res = state.skill_trie.autocomplete(prefix, limit=limit)
+    res["node_count"] = state.skill_trie.node_count
+    res["unique_skills"] = len(state.skill_trie.unique_skills)
+    res["subtree"] = state.skill_trie.inspect_subtree(prefix, max_nodes=18)
+    return res
+
+
+@app.post("/api/dsa/trie/insert")
+def dsa_trie_insert(payload: TrieInsertRequest) -> dict[str, Any]:
+    if not payload.term.strip():
+        raise HTTPException(status_code=400, detail="Skill term cannot be empty.")
+    res = state.skill_trie.insert(
+        payload.term,
+        canonical=payload.canonical,
+        category=payload.category,
+    )
+    res["node_count"] = state.skill_trie.node_count
+    res["unique_skills"] = len(state.skill_trie.unique_skills)
+    return res
+
+
+@app.get("/api/dsa/graph/explore")
+def dsa_graph_explore(
+    skill: str = Query(default="python"),
+    method: Literal["bfs", "dfs"] = Query(default="bfs"),
+    depth: int = Query(default=2, ge=1, le=3),
+) -> dict[str, Any]:
+    return state.skill_graph.export_subgraph(skill, method=method, max_depth=depth)
+
+
+@app.post("/api/dsa/graph/recommend")
+def dsa_graph_recommend(payload: GraphRecommendRequest) -> dict[str, Any]:
+    recs = state.skill_graph.recommend_transferable_skills(
+        payload.missing_skills,
+        payload.candidate_skills,
+        max_depth=payload.max_depth,
+    )
+    return {"recommendations": recs}
+
+
+@app.get("/api/dsa/heap/trace")
+def dsa_heap_trace(
+    job_id: str = Query(default="JOB-001"),
+    k: int = Query(default=5, ge=1, le=32),
+) -> dict[str, Any]:
+    job = next((j for j in state.jobs if j["id"] == job_id), state.jobs[0])
+    pairs = state.ranker.rank(job, mode="hybrid", top_k=len(state.resumes))
+
+    t0 = time.perf_counter()
+    top_k, heap_ops, trace = MinHeap.top_k_largest(
+        pairs,
+        k=k,
+        key_fn=lambda x: (x["raw_score"], x["features"]["skill_score"]),
+        record_trace=True,
+    )
+    heap_ms = (time.perf_counter() - t0) * 1000.0
+
+    # Build final heap array snapshot for tree visualization
+    viz_heap = MinHeap()
+    for item in top_k:
+        viz_heap.push(item["raw_score"], {"id": item["resume_id"], "name": item["name"], "score": item["match_percentage"]})
+
+    t0 = time.perf_counter()
+    _ = sorted(pairs, key=lambda x: (x["raw_score"], x["features"]["skill_score"]), reverse=True)[:k]
+    sort_ms = (time.perf_counter() - t0) * 1000.0
+
+    return {
+        "job_id": job["id"],
+        "job_title": job["title"],
+        "k": k,
+        "dataset_size": len(pairs),
+        "operations": heap_ops,
+        "heap_time_ms": round(heap_ms, 4),
+        "full_sort_time_ms": round(sort_ms, 4),
+        "heap_nodes": [p for _, p in viz_heap.as_array()],
+        "top_k": [
+            {"rank": i + 1, "resume_id": x["resume_id"], "name": x["name"], "match_percentage": x["match_percentage"], "raw_score": x["raw_score"]}
+            for i, x in enumerate(top_k)
+        ],
+        "trace": trace,
+    }
+
+
+@app.get("/api/dsa/merge-sort/trace")
+def dsa_merge_sort_trace(
+    job_id: str = Query(default="JOB-001"),
+    sort_by: Literal["raw_score", "overall", "skill_score", "experience_score", "education_score"] = Query(default="raw_score"),
+) -> dict[str, Any]:
+    job = next((j for j in state.jobs if j["id"] == job_id), state.jobs[0])
+    pairs = state.ranker.rank(job, mode="hybrid", top_k=len(state.resumes))
+
+    t0 = time.perf_counter()
+    ordered, stats = sort_candidates(pairs, sort_by=sort_by, reverse=True, record_steps=True)
+    merge_ms = (time.perf_counter() - t0) * 1000.0
+
+    key_map = {
+        "raw_score": lambda c: c["raw_score"],
+        "overall": lambda c: c["raw_score"],
+        "skill_score": lambda c: c["features"]["skill_score"],
+        "experience_score": lambda c: c["features"]["experience_score"],
+        "education_score": lambda c: c["features"]["education_score"],
+    }
+    t0 = time.perf_counter()
+    _ = sorted(pairs, key=key_map[sort_by], reverse=True)
+    builtin_ms = (time.perf_counter() - t0) * 1000.0
+
+    return {
+        "job_id": job["id"],
+        "job_title": job["title"],
+        "sort_by": sort_by,
+        "dataset_size": len(pairs),
+        "comparisons": stats["comparisons"],
+        "writes": stats["writes"],
+        "merges": stats["merges"],
+        "merge_sort_time_ms": round(merge_ms, 4),
+        "builtin_sort_time_ms": round(builtin_ms, 4),
+        "steps": stats["steps"],
+        "top_10": [
+            {
+                "rank": i + 1,
+                "resume_id": x["resume_id"],
+                "name": x["name"],
+                "raw_score": x["raw_score"],
+                "skill_score": x["features"]["skill_score"],
+                "experience_score": x["features"]["experience_score"],
+                "education_score": x["features"]["education_score"],
+            }
+            for i, x in enumerate(ordered[:10])
+        ],
+    }
+
+
+@app.get("/api/dsa/hash-table")
+def dsa_hash_table_status() -> dict[str, Any]:
+    return {
+        "stats": state.candidate_table.stats(),
+        "buckets": state.candidate_table.inspect_buckets(max_buckets=32),
+    }
+
+
+@app.post("/api/dsa/hash-table/op")
+def dsa_hash_table_op(payload: HashTableOpRequest) -> dict[str, Any]:
+    if payload.action == "reset_demo":
+        state._rebuild_hash_tables()
+        return {
+            "result": {"action": "reset", "message": "Restored candidate hash table from indexed corpus."},
+            "stats": state.candidate_table.stats(),
+            "buckets": state.candidate_table.inspect_buckets(max_buckets=32),
+        }
+
+    key = payload.key.strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="Key is required.")
+
+    if payload.action == "insert":
+        val = {"id": key, "name": payload.value or f"Custom Entry ({key})", "custom": True}
+        op_res = state.candidate_table.insert(key, val)
+    elif payload.action == "get":
+        t0 = time.perf_counter()
+        found = state.candidate_table.get(key)
+        ht_ms = (time.perf_counter() - t0) * 1000.0
+        op_res = {
+            "action": "get",
+            "found": found is not None,
+            "name": found.get("name") if isinstance(found, dict) else None,
+            "operations": state.candidate_table.last_operations,
+            "time_ms": round(ht_ms, 5),
+        }
+    else:  # delete
+        deleted = state.candidate_table.delete(key)
+        op_res = {
+            "action": "delete",
+            "deleted": deleted,
+            "operations": state.candidate_table.last_operations,
+        }
+
+    return {
+        "result": op_res,
+        "stats": state.candidate_table.stats(),
+        "buckets": state.candidate_table.inspect_buckets(max_buckets=32),
+    }
+
+
+@app.get("/api/dsa/queue")
+def dsa_queue_status() -> dict[str, Any]:
+    return state.resume_queue.snapshot()
+
+
+@app.post("/api/dsa/queue/enqueue")
+def dsa_queue_enqueue(payload: QueueEnqueueRequest) -> dict[str, Any]:
+    if not payload.text.strip():
+        raise HTTPException(status_code=400, detail="Resume text cannot be empty.")
+    res = state.resume_queue.enqueue_resume(
+        candidate_name=payload.candidate_name,
+        text=payload.text,
+        current_role=payload.current_role,
+        filename=payload.filename,
+        years_experience=payload.years_experience,
+        education=payload.education,
+    )
+    res["snapshot"] = state.resume_queue.snapshot()
+    return res
+
+
+@app.post("/api/dsa/queue/process-next")
+def dsa_queue_process_next() -> dict[str, Any]:
+    processed = state.resume_queue.process_next(
+        lambda rec: _register_resume(
+            name=rec["candidate_name"],
+            current_role=rec["current_role"],
+            text=rec["text"],
+            years_experience=rec.get("years_experience"),
+            education=rec.get("education"),
+        )
+    )
+    return {"processed": processed, "snapshot": state.resume_queue.snapshot()}
+
+
+@app.post("/api/dsa/queue/process-all")
+def dsa_queue_process_all() -> dict[str, Any]:
+    processed = state.resume_queue.process_all(
+        lambda rec: _register_resume(
+            name=rec["candidate_name"],
+            current_role=rec["current_role"],
+            text=rec["text"],
+            years_experience=rec.get("years_experience"),
+            education=rec.get("education"),
+        )
+    )
+    return {"processed_count": len(processed), "processed": processed, "snapshot": state.resume_queue.snapshot()}
+
+
+@app.get("/api/dsa/benchmark")
+def dsa_benchmark(
+    scale_n: int = Query(default=1000, ge=50, le=5000),
+    top_k: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    sample_job = state.jobs[0]
+    scored = state.ranker.rank(sample_job, mode="hybrid", top_k=len(state.resumes))
+    return run_dsa_benchmarks(
+        scored_candidates=scored,
+        trie=state.skill_trie,
+        graph=state.skill_graph,
+        skill_list=list(SKILL_TAXONOMY.keys()),
+        scale_n=scale_n,
+        top_k=top_k,
+    )
